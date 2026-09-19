@@ -8,6 +8,7 @@ import OfflineBanner from "@/components/OfflineBanner";
 import MaintenanceModal from "@/components/MaintenanceModal";
 
 import { AudioProvider } from "../../context/AudioContext";
+import { RoomProvider } from "../../context/RoomContext";
 import { useOffline } from "../../context/OfflineProvider";
 
 const API_URL = import.meta.env.VITE_API_URL;
@@ -45,6 +46,7 @@ export default function DashboardLayout() {
 
     return (
         <AudioProvider>
+            <RoomProvider>
 
             {/* Loading Screen */}
             {loading && (
@@ -82,6 +84,7 @@ export default function DashboardLayout() {
                 </div>
             )}
 
+            </RoomProvider>
         </AudioProvider>
     );
 }

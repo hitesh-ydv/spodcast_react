@@ -30,6 +30,7 @@ export default function FooterPlayer() {
     togglePlayPause,
     playSong,
     playlistSongs,
+    seekTo,
   } = useAudio();
 
   const { toggleLike, removeFromLiked, library, isLiked } = useLibrary();
@@ -219,7 +220,7 @@ export default function FooterPlayer() {
     const rect = e.currentTarget.getBoundingClientRect();
     const percent = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1);
     const seekTime = percent * duration;
-    audioRef.current.currentTime = seekTime;
+    seekTo(seekTime);
     setCurrentTime(seekTime);
   };
 

@@ -14,6 +14,9 @@ import { motion } from "framer-motion";
 import { useLibrary } from "@/context/LibraryContext";
 import { useRecent } from "@/context/RecentContext";
 import { broadcastLogout } from "../utils/logoutChannel";
+import { useRoom } from "../context/RoomContext";
+import RoomModal from "./RoomModal";
+import { Users, Radio } from "lucide-react";
 
 const URL = import.meta.env.VITE_API_URL2;
 
@@ -28,6 +31,8 @@ export default function Navbar() {
 
     const [user, setUser] = useState(null);
     const [searchText, setSearchText] = useState("");
+    const [isRoomModalOpen, setIsRoomModalOpen] = useState(false);
+    const { room } = useRoom();
 
     const location = useLocation();
     const isHomePage = location.pathname === "/";
@@ -239,7 +244,38 @@ export default function Navbar() {
             </div>
 
             {/* Right Section */}
-            <div className="flex items-center gap-6 ">
+            <div className="flex items-center gap-4 sm:gap-6">
+                {/* Listen Together / Party Room Button (left side of Bell button) */}
+                <button
+                    onClick={() => setIsRoomModalOpen(true)}
+                    title={room?.isConnected ? `Live Session: Room ${room.code}` : "Listen Together with Friends"}
+                    className={`cursor-pointer transition-all duration-200 flex items-center gap-2 rounded-full font-semibold text-xs ${
+                        room?.isConnected
+                            ? "bg-[#1ed760]/15 hover:bg-[#1ed760]/25 text-[#1ed760] border border-[#1ed760]/40 px-3 py-1.5 shadow-lg shadow-[#1ed760]/10"
+                            : "bg-[#151520] hover:bg-[#1d1d2f] text-zinc-300 hover:text-white p-2 border border-transparent hover:border-white/10"
+                    }`}
+                >
+                    {room?.isConnected ? (
+                        <>
+                            <span className="relative flex h-2 w-2">
+                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#1ed760] opacity-75"></span>
+                                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#1ed760]"></span>
+                            </span>
+                            <Radio className="w-4 h-4 text-[#1ed760] animate-pulse" />
+                            <span className="hidden min-[600px]:inline">
+                                Party ({room.participants?.length || 1})
+                            </span>
+                        </>
+                    ) : (
+                        <Users className="w-5 h-5" />
+                    )}
+                </button>
+
+                <RoomModal
+                    isOpen={isRoomModalOpen}
+                    onClose={() => setIsRoomModalOpen(false)}
+                />
+
                 <img src={Bell} onClick={() => navigate("/notifications")} alt="Notifications" className="h-8 w-8 cursor-pointer p-1 rounded-full hidden min-[850px]:block" />
                 <Menu>
                     <MenuButton

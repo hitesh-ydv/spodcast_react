@@ -16,6 +16,11 @@ export const AudioProvider = ({ children }) => {
   const [canvasUrl, setCanvasUrl] = useState("");
 
   const audioRef = useRef(null);
+  const syncHandlerRef = useRef(null);
+
+  const registerSyncHandler = (handler) => {
+    syncHandlerRef.current = handler;
+  };
 
   const { triggerSlowNetwork } = useOffline();
   const { recordActivity } = useActivity();
@@ -88,19 +93,14 @@ export const AudioProvider = ({ children }) => {
 
     const fetchCanvas = async () => {
       try {
-        // 1️⃣ Get token
-        const token = "sk-paxsenix-4-JKEqHQQzxDQv_gKvs1SFpePsIMwO-62NQK-WiIAiZ1rbVq"; // Replace with your actual token
-
-        // 2️⃣ Search track ID
+        const token = "sk-paxsenix-4-JKEqHQQzxDQv_gKvs1SFpePsIMwO-62NQK-WiIAiZ1rbVq";
         const trackId = await searchSong(`${currentSong.name} ${currentSong.artists.primary[0].name}`, token);
         if (!trackId) return;
 
-        // 3️⃣ Fetch canvas URL
         const url = await getCanvasUrl(trackId);
 
-        // ✅ Check if URL contains "image"
         if (url.toLowerCase().includes("image")) {
-          setCanvasUrl(""); // or leave it as "" to render nothing
+          setCanvasUrl("");
           return null;
         }
 
@@ -114,25 +114,36 @@ export const AudioProvider = ({ children }) => {
   }, [currentSong]);
 
 
-  const playSong = async (songId, playlist = playlistSongs, autoPlay = true) => {
+  const playSong = async (
+    songId,
+    playlist = playlistSongs,
+    autoPlay = true,
+    isRemote = false,
+    startTime = 0
+  ) => {
     let slowTimer;
 
     try {
-
       if (playlist && playlist.length > 0) {
         setPlaylistSongs(playlist);
       }
 
+      if (!isRemote && syncHandlerRef.current?.onPlay) {
+        syncHandlerRef.current.onPlay(songId, playlist);
+      }
+
       if (currentSong?.id === songId && audioRef.current) {
-        audioRef.current.currentTime = 0;
-        audioRef.current.play();
-        setIsPlaying(true);
+        audioRef.current.currentTime = startTime || 0;
+        if (autoPlay) {
+          audioRef.current.play().catch(e => console.log("Play failed:", e));
+          setIsPlaying(true);
+        }
         return;
       }
 
       // ⏱️ detect slow network (5 sec)
       slowTimer = setTimeout(() => {
-        triggerSlowNetwork(); // 🔥 just call context
+        triggerSlowNetwork();
       }, 5000);
 
       const response = await fetch(`${API_URL}/api/songs/${songId}`, {
@@ -150,7 +161,6 @@ export const AudioProvider = ({ children }) => {
       setAudioUrl(url);
       setCurrentSong(data.data[0]);
 
-
       await fetch(`${API_URL2}/api/last-played`, {
         method: "POST",
         headers: {
@@ -161,33 +171,27 @@ export const AudioProvider = ({ children }) => {
           songId: data.data[0].id,
         }),
       });
-      // recordActivity({
-      //   id: currentSong?.id,
-      //   type: "song",
-      //   title: currentSong?.name,
-      //   image: currentSong?.image?.[2]?.url ,
-      // });
 
       if (autoPlay) {
         setTimeout(() => {
           if (audioRef.current) {
-            audioRef.current.play();
+            if (startTime > 0) {
+              audioRef.current.currentTime = startTime;
+            }
+            audioRef.current.play().catch(e => console.log("Autoplay prevented:", e));
             setIsPlaying(true);
           }
-        }, 200);
+        }, 250);
       } else {
         setIsPlaying(false);
       }
 
     } catch (err) {
       console.error("Error fetching audio:", err);
-
       clearTimeout(slowTimer);
-      triggerSlowNetwork(); // also show on error
+      triggerSlowNetwork();
     }
   };
-
-
 
   useEffect(() => {
     if (currentSong?.name && currentSong?.artists.primary[0].name) {
@@ -197,16 +201,31 @@ export const AudioProvider = ({ children }) => {
     }
   }, [currentSong]);
 
-
   // ✅ Toggle play/pause
-  const togglePlayPause = () => {
+  const togglePlayPause = (isRemote = false) => {
     if (!audioRef.current) return;
     if (isPlaying) {
       audioRef.current.pause();
       setIsPlaying(false);
+      if (!isRemote && syncHandlerRef.current?.onPause) {
+        syncHandlerRef.current.onPause(audioRef.current.currentTime);
+      }
     } else {
-      audioRef.current.play();
+      audioRef.current.play().catch(e => console.log("Play failed:", e));
       setIsPlaying(true);
+      if (!isRemote && syncHandlerRef.current?.onResume) {
+        syncHandlerRef.current.onResume(audioRef.current.currentTime);
+      }
+    }
+  };
+
+  // ✅ Seek to specific time
+  const seekTo = (seconds, isRemote = false) => {
+    if (audioRef.current) {
+      audioRef.current.currentTime = seconds;
+    }
+    if (!isRemote && syncHandlerRef.current?.onSeek) {
+      syncHandlerRef.current.onSeek(seconds);
     }
   };
 
@@ -226,7 +245,6 @@ export const AudioProvider = ({ children }) => {
       } else {
         // reached end of playlist
         setIsPlaying(false);
-        // Optionally loop: playSong(playlistSongs[0].id, playlistSongs);
       }
     };
 
@@ -242,11 +260,13 @@ export const AudioProvider = ({ children }) => {
         isPlaying,
         playSong,
         togglePlayPause,
+        seekTo,
         audioUrl,
         audioRef,
-        playlistSongs, // ✅ renamed here
-        setPlaylistSongs, // ✅ cleaner naming
+        playlistSongs,
+        setPlaylistSongs,
         canvasUrl,
+        registerSyncHandler,
       }}
     >
       {children}
