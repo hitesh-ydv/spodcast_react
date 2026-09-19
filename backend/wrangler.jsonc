@@ -17,5 +17,19 @@
 			"database_id": "897be98b-843f-4d57-8fa5-a9af08b6fa6f",
 			"remote": true
 		}
+	],
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "ROOM_DO",
+				"class_name": "RoomDurableObject"
+			}
+		]
+	},
+	"migrations": [
+		{
+			"tag": "v1",
+			"new_classes": ["RoomDurableObject"]
+		}
 	]
 }

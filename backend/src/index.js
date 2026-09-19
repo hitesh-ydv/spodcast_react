@@ -7,6 +7,9 @@ import recentRoutes from "./routes/recent.routes";
 import likeRoutes from "./routes/like.routes";
 import libraryRoutes from "./routes/library.routes";
 import lastPlayed from "./routes/lastPlayed";
+import roomRoutes from "./routes/room.routes";
+
+export { RoomDurableObject } from "./durable/RoomDurableObject";
 
 const app = new Hono();
 
@@ -35,6 +38,8 @@ app.route("/api/likes", likeRoutes);
 app.route("/api/library", libraryRoutes);
 
 app.route("/api/last-played", lastPlayed);
+
+app.route("/api/room", roomRoutes);
 
 app.get("/", (c) => {
   return c.json({

@@ -120,21 +120,26 @@ export default function Navbar() {
     }
 
     return (
-        <nav className="w-full flex items-center justify-between px-2 py-2 pr-4 text-white h-16">
+        <nav className="w-full flex items-center justify-between px-3 py-2 pr-4 text-white h-16">
 
-            <div className="ml-2.5 hidden min-[700px]:block">
-                <img
-                    src="https://storage.googleapis.com/pr-newsroom-wp/1/2023/05/Spotify_Primary_Logo_RGB_White.png"
-                    alt="Spotify"
-                    className="w-8 h-8"
-                    draggable={false}
-                    onDragStart={(e) => e.preventDefault()}
-                />
+            {/* Left Section */}
+            <div className="flex items-center flex-1 min-w-0">
+                <div className="ml-2.5 hidden min-[700px]:block">
+                    <img
+                        src="https://storage.googleapis.com/pr-newsroom-wp/1/2023/05/Spotify_Primary_Logo_RGB_White.png"
+                        alt="Spotify"
+                        className="w-8 h-8 cursor-pointer"
+                        draggable={false}
+                        onClick={handleFocus2}
+                        onDragStart={(e) => e.preventDefault()}
+                    />
+                </div>
             </div>
 
-            <div className="h-full w-[32%] min-w-[15%] flex items-center gap-2">
+            {/* Middle Section (Centered) */}
+            <div className="flex items-center justify-center gap-2 h-full flex-1 max-w-[650px] mx-auto px-2">
 
-                <button onClick={handleFocus2} className="duration-300 hover:scale-105 w-13 min-w-13 bg-[#151520] p-2 rounded-full hover:bg-[#1d1d2f] cursor-pointer transition-all">
+                <button onClick={handleFocus2} className="duration-300 hover:scale-105 w-12 min-w-12 h-12 bg-[#151520] p-2 rounded-full hover:bg-[#1d1d2f] cursor-pointer transition-all flex items-center justify-center shrink-0">
                     <img
                         src={isHomePage ? HomeFill : Home}
                         alt="Home"
@@ -145,7 +150,7 @@ export default function Navbar() {
                 {/* Search Bar */}
                 <div
                     className="
-        flex flex-1 min-w-[290px] max-w-[700px]
+        flex flex-1 min-w-[220px] max-w-[550px]
         items-center h-full
         rounded-full
         bg-[#151520]
@@ -244,7 +249,7 @@ export default function Navbar() {
             </div>
 
             {/* Right Section */}
-            <div className="flex items-center gap-4 sm:gap-6">
+            <div className="flex items-center justify-end flex-1 min-w-0 gap-4 sm:gap-6">
                 {/* Listen Together / Party Room Button (left side of Bell button) */}
                 <button
                     onClick={() => setIsRoomModalOpen(true)}
