@@ -71,7 +71,7 @@ export const useSong = (id) => {
 
         queryFn: async () => {
             const { data } = await api.get(
-                `/api/songs/${id}/suggestions?limit=10`
+                `/api/songs?ids=${id}&suggestions&limit=10`
             );
 
             return data.data;
