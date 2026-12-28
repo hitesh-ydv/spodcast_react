@@ -165,3 +165,7 @@ dist
 .env*
 !.env.example
 .wrangler/
+data/
+*.db
+*.db-shm
+*.db-wal

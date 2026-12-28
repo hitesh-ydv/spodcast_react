@@ -6,6 +6,7 @@
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
     "start": "wrangler dev",
+    "start:vps": "bun run server.bun.js",
     "test": "vitest"
   },
   "devDependencies": {
