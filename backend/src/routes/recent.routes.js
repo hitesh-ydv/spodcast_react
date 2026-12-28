@@ -1,12 +1,12 @@
 import { Hono } from "hono";
-import { authMiddleware } from "../middleware/auth";
+import { authMiddleware } from "../middleware/auth.js";
 
 import {
   addRecent,
   getRecent,
   clearRecent,
   deleteRecent
-} from "../controllers/recent.controller";
+} from "../controllers/recent.controller.js";
 
 const recent = new Hono();
 

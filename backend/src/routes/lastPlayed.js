@@ -1,10 +1,10 @@
 import { Hono } from "hono";
-import { authMiddleware } from "../middleware/auth";
+import { authMiddleware } from "../middleware/auth.js";
 
 import {
   saveLastSong,
   getLastSong,
-} from "../controllers/lastPlayedController";
+} from "../controllers/lastPlayedController.js";
 
 const lastPlayed = new Hono();
 

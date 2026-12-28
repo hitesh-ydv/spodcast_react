@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { googleLogin } from "../controllers/auth.controller";
+import { googleLogin } from "../controllers/auth.controller.js";
 
 const auth = new Hono();
 

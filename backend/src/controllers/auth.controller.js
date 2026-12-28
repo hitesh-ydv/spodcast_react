@@ -1,4 +1,4 @@
-import { googleLogin as googleLoginService } from "../services/auth.service";
+import { googleLogin as googleLoginService } from "../services/auth.service.js";
 
 export const googleLogin = async (c) => {
   try {

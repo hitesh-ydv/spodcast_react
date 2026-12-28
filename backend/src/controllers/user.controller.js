@@ -1,4 +1,4 @@
-import { findById } from "../repositories/user.repository";
+import { findById } from "../repositories/user.repository.js";
 
 export const getProfile = async (c) => {
   try {

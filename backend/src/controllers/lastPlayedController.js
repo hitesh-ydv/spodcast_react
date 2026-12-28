@@ -1,7 +1,7 @@
 import {
   saveLastPlayed,
   getLastPlayed,
-} from "../repositories/lastPlayedRepository";
+} from "../repositories/lastPlayedRepository.js";
 
 export const saveLastSong = async (c) => {
   try {

@@ -3,7 +3,7 @@ import {
   getAllLikes,
   deleteLike,
   clearAllLikes,
-} from "../repositories/like.repository";
+} from "../repositories/like.repository.js";
 
 export const addLike = async (c) => {
   try {

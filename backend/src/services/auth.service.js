@@ -3,12 +3,12 @@ import {
   SignJWT
 } from "jose";
 
-import { GOOGLE_JWKS } from "../config/google";
+import { GOOGLE_JWKS } from "../config/google.js";
 
 import {
   findByGoogleId,
   createUser
-} from "../repositories/user.repository";
+} from "../repositories/user.repository.js";
 
 export async function googleLogin(
   env,

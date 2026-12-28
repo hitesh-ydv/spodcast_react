@@ -2,11 +2,12 @@
   "name": "music-backend",
   "version": "0.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
     "start": "wrangler dev",
-    "start:vps": "bun run server.bun.js",
+    "start:vps": "node --env-file-if-exists=.env server.node.js",
     "test": "vitest"
   },
   "devDependencies": {
@@ -15,7 +16,9 @@
     "wrangler": "^4.97.0"
   },
   "dependencies": {
+    "@hono/node-server": "^2.2.0",
     "hono": "^4.12.27",
-    "jose": "^6.2.3"
+    "jose": "^6.2.3",
+    "ws": "^8.23.4"
   }
 }

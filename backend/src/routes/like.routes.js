@@ -1,13 +1,13 @@
 import { Hono } from "hono";
 
-import { authMiddleware } from "../middleware/auth";
+import { authMiddleware } from "../middleware/auth.js";
 
 import {
   addLike,
   getLikes,
   removeLike,
   clearLikes,
-} from "../controllers/like.controller";
+} from "../controllers/like.controller.js";
 
 const like = new Hono();
 

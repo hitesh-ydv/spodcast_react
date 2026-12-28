@@ -3,7 +3,7 @@ import {
   getRecent as getRecentRepo,
   clearRecent as clearRecentRepo,
   removeRecent
-} from "../repositories/recent.repository";
+} from "../repositories/recent.repository.js";
 
 export const addRecent = async (c) => {
   try {

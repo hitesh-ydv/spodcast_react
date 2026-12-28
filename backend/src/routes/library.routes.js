@@ -1,6 +1,6 @@
 import { Hono } from "hono";
-import { LibraryController } from "../controllers/library.controller";
-import { authMiddleware } from "../middleware/auth";
+import { LibraryController } from "../controllers/library.controller.js";
+import { authMiddleware } from "../middleware/auth.js";
 
 const libraryRoutes = new Hono();
 
