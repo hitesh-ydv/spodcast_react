@@ -40,7 +40,7 @@ export default function Navbar() {
   const { clearRecentPlayed } = useRecent();
   const { clearQuickPicksData } = useQuickPicks();
   const { room } = useRoom();
-  const { isSettingsOpen, openSettings, closeSettings } = useSettings();
+  const { isSettingsOpen, openSettings, closeSettings, clearUserData } = useSettings();
   const { data: user } = useCurrentUser();
 
   const [isRoomModalOpen, setIsRoomModalOpen] = useState(false);
@@ -88,6 +88,7 @@ export default function Navbar() {
     clearLibraryData();
     clearRecentPlayed();
     clearQuickPicksData();
+    clearUserData();
     broadcastLogout();
     navigate("/login", { replace: true });
   };

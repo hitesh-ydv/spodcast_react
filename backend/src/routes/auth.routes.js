@@ -1,8 +1,10 @@
 import { Hono } from "hono";
-import { googleLogin } from "../controllers/auth.controller.js";
+import { googleLogin, logoutAll } from "../controllers/auth.controller.js";
+import { authMiddleware } from "../middleware/auth.js";
 
 const auth = new Hono();
 
 auth.post("/google", googleLogin);
+auth.post("/logout-all", authMiddleware, logoutAll);
 
 export default auth;

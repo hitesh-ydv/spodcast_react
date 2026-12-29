@@ -39,8 +39,6 @@ import { notify } from "@/utils/toast";
 
 const FILTERS = ["All", "Songs", "Artists", "Albums", "Playlists"];
 
-const RECENT_SEARCH_KEY = "spodcast:recent-searches";
-
 // Authentic Spotify-style bold Browse All categories (no green)
 const BROWSE_CATEGORIES = [
   { label: "Music", query: "Trending hits", color: "#dc148c", icon: Music },
@@ -57,21 +55,10 @@ const BROWSE_CATEGORIES = [
   { label: "Devotional", query: "Bhajan devotional", color: "#c2410c", icon: Sparkles },
 ];
 
-function loadRecentSearches() {
-  try {
-    const raw = localStorage.getItem(RECENT_SEARCH_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.slice(0, 8) : [];
-  } catch {
-    return [];
-  }
-}
-
 export default function Search() {
   const { query, setQuery } = useSearch();
   const [debouncedQuery, setDebouncedQuery] = useState(query);
   const [activeFilter, setActiveFilter] = useState("All");
-  const [recentSearches, setRecentSearches] = useState(loadRecentSearches);
 
   const {
     playSong,
@@ -84,7 +71,13 @@ export default function Search() {
   const { saveToRecent } = useRecent();
   const { toggleLike, isLiked } = useLibrary();
   const { recordQuickPick } = useQuickPicks();
-  const { settings } = useSettings();
+  const {
+    settings,
+    recentSearches,
+    addRecentSearch,
+    removeRecentSearch,
+    clearRecentSearches,
+  } = useSettings();
   const { playCollection, isCollectionCurrent, isCollectionLoading } =
     useCollectionPlayer();
   const navigate = useNavigate();
@@ -94,41 +87,15 @@ export default function Search() {
     return () => clearTimeout(t);
   }, [query]);
 
-  // Save to recent searches only after user settles on a query (avoids half-typed junk)
+  // Save to server-synced recent searches only after user settles on a query
   useEffect(() => {
     const trimmed = (query || "").trim();
     if (trimmed.length < 2) return;
     const t = setTimeout(() => {
-      setRecentSearches((prev) => {
-        const next = [
-          trimmed,
-          ...prev.filter((s) => s.toLowerCase() !== trimmed.toLowerCase()),
-        ].slice(0, 8);
-        try {
-          localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(next));
-        } catch {}
-        return next;
-      });
+      addRecentSearch(trimmed);
     }, 1200);
     return () => clearTimeout(t);
-  }, [query]);
-
-  const removeRecentSearch = (term) => {
-    setRecentSearches((prev) => {
-      const next = prev.filter((s) => s !== term);
-      try {
-        localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(next));
-      } catch {}
-      return next;
-    });
-  };
-
-  const clearRecentSearches = () => {
-    setRecentSearches([]);
-    try {
-      localStorage.removeItem(RECENT_SEARCH_KEY);
-    } catch {}
-  };
+  }, [query, addRecentSearch]);
 
   const { data, isLoading, isFetching } = useSearchResults(debouncedQuery);
 

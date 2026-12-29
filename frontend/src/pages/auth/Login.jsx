@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useLibrary } from "@/context/LibraryContext";
 import { useRecent } from "@/context/RecentContext";
 import { useQuickPicks } from "@/context/QuickPicksContext";
+import { useSettings } from "@/context/SettingsContext";
 import BrandMark from "@/components/BrandMark";
 import { notify } from "@/utils/toast";
 
@@ -23,6 +24,7 @@ export default function Login() {
   const { clearLibraryData, fetchLikedSongs, fetchLibrary } = useLibrary();
   const { clearRecentPlayed, fetchRecent } = useRecent();
   const { clearQuickPicksData, fetchQuickPicks } = useQuickPicks();
+  const { clearUserData, bootstrapUserData } = useSettings();
 
   const [loading, setLoading] = useState(false);
   const [taglineIdx, setTaglineIdx] = useState(0);
@@ -42,19 +44,19 @@ export default function Login() {
       });
 
       localStorage.setItem("token", data.token);
-      if (data.user) {
-        localStorage.setItem("user", JSON.stringify(data.user));
-      }
+      localStorage.removeItem("user");
 
       clearLibraryData();
       clearRecentPlayed();
       clearQuickPicksData();
+      clearUserData();
 
       await Promise.all([
         fetchLikedSongs(),
         fetchLibrary(),
         fetchRecent(),
         fetchQuickPicks(),
+        bootstrapUserData(),
       ]);
       navigate("/", { replace: true });
     } catch {

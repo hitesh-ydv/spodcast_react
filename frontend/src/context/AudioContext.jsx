@@ -16,16 +16,10 @@ const API_URL2 = import.meta.env.VITE_API_URL2;
 
 const AudioContext = createContext();
 
-function readStored(key, fallback) {
-  try {
-    const val = localStorage.getItem(key);
-    return val !== null ? JSON.parse(val) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
 export const AudioProvider = ({ children }) => {
+  const { triggerSlowNetwork } = useOffline();
+  const { settings, updateSetting } = useSettings();
+
   const [currentSong, setCurrentSong] = useState(null);
   const [audioUrl, setAudioUrl] = useState("");
   const [isPlaying, setIsPlaying] = useState(false);
@@ -35,19 +29,16 @@ export const AudioProvider = ({ children }) => {
   const [activeCollectionKey, setActiveCollectionKey] = useState(null);
   const [loadingCollectionKey, setLoadingCollectionKey] = useState(null);
 
-  const [isShuffle, setIsShuffle] = useState(() =>
-    readStored("spodcast:shuffle", false)
-  );
-  const [repeatMode, setRepeatMode] = useState(() =>
-    readStored("spodcast:repeat", "off")
-  ); // "off" | "all" | "one"
-  const [volume, setVolumeState] = useState(() =>
-    readStored("spodcast:volume", 85)
-  );
   const [isMuted, setIsMuted] = useState(false);
-
-  const [rightPanelOpen, setRightPanelOpen] = useState(true);
   const [rightPanelTab, setRightPanelTab] = useState("now-playing"); // "now-playing" | "queue"
+
+  const isShuffle = Boolean(settings.shuffle);
+  const repeatMode = settings.repeatMode || "off";
+  const volume = Number.isFinite(Number(settings.volume))
+    ? Number(settings.volume)
+    : 85;
+  const rightPanelOpen =
+    settings.rightPanelOpen === undefined ? true : Boolean(settings.rightPanelOpen);
 
   const audioRef = useRef(null);
   const syncHandlerRef = useRef(null);
@@ -56,54 +47,47 @@ export const AudioProvider = ({ children }) => {
   const pendingStartTimeRef = useRef(0);
   const lastVolumeRef = useRef(volume || 85);
 
-  const { triggerSlowNetwork } = useOffline();
-  const { settings } = useSettings();
-
   const registerSyncHandler = useCallback((handler) => {
     syncHandlerRef.current = handler;
   }, []);
 
-  // Persist user player preferences
+  // Sync audio element volume with server-backed settings
   useEffect(() => {
-    try {
-      localStorage.setItem("spodcast:shuffle", JSON.stringify(isShuffle));
-    } catch {}
-  }, [isShuffle]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem("spodcast:repeat", JSON.stringify(repeatMode));
-    } catch {}
-  }, [repeatMode]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem("spodcast:volume", JSON.stringify(volume));
-    } catch {}
     if (audioRef.current) {
       audioRef.current.volume = isMuted ? 0 : Math.max(0, Math.min(1, volume / 100));
     }
   }, [volume, isMuted, audioUrl]);
 
-  const setVolume = useCallback((next) => {
-    const clamped = Math.max(0, Math.min(100, Number(next) || 0));
-    setVolumeState(clamped);
-    if (clamped > 0) {
-      lastVolumeRef.current = clamped;
-      setIsMuted(false);
-    } else {
-      setIsMuted(true);
-    }
-  }, []);
+  const setVolume = useCallback(
+    (next) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(Number(next) || 0)));
+      updateSetting("volume", clamped);
+      if (clamped > 0) {
+        lastVolumeRef.current = clamped;
+        setIsMuted(false);
+      } else {
+        setIsMuted(true);
+      }
+    },
+    [updateSetting]
+  );
 
   const toggleMute = useCallback(() => {
     setIsMuted((prev) => {
       if (prev && volume === 0) {
-        setVolumeState(lastVolumeRef.current || 80);
+        updateSetting("volume", lastVolumeRef.current || 80);
       }
       return !prev;
     });
-  }, [volume]);
+  }, [volume, updateSetting]);
+
+  const setRightPanelOpen = useCallback(
+    (next) => {
+      const value = typeof next === "function" ? next(rightPanelOpen) : Boolean(next);
+      updateSetting("rightPanelOpen", value);
+    },
+    [rightPanelOpen, updateSetting]
+  );
 
   const playSong = useCallback(
     async (
@@ -375,14 +359,14 @@ export const AudioProvider = ({ children }) => {
   }, []);
 
   const toggleShuffle = useCallback(() => {
-    setIsShuffle((prev) => !prev);
-  }, []);
+    updateSetting("shuffle", !isShuffle);
+  }, [isShuffle, updateSetting]);
 
   const cycleRepeat = useCallback(() => {
-    setRepeatMode((prev) =>
-      prev === "off" ? "all" : prev === "all" ? "one" : "off"
-    );
-  }, []);
+    const next =
+      repeatMode === "off" ? "all" : repeatMode === "all" ? "one" : "off";
+    updateSetting("repeatMode", next);
+  }, [repeatMode, updateSetting]);
 
   const playNext = useCallback(() => {
     if (!playlistSongs?.length || !currentSong) return;
@@ -524,14 +508,17 @@ export const AudioProvider = ({ children }) => {
     }
   }, [currentSong, togglePlayPause, playPrevious, playNext, seekTo]);
 
-  const toggleRightPanel = useCallback((tab) => {
-    if (tab) {
-      setRightPanelOpen((prev) => (prev && rightPanelTab === tab ? false : true));
-      setRightPanelTab(tab);
-    } else {
-      setRightPanelOpen((prev) => !prev);
-    }
-  }, [rightPanelTab]);
+  const toggleRightPanel = useCallback(
+    (tab) => {
+      if (tab) {
+        setRightPanelOpen(rightPanelOpen && rightPanelTab === tab ? false : true);
+        setRightPanelTab(tab);
+      } else {
+        setRightPanelOpen(!rightPanelOpen);
+      }
+    },
+    [rightPanelOpen, rightPanelTab, setRightPanelOpen]
+  );
 
   const value = useMemo(
     () => ({
@@ -596,7 +583,9 @@ export const AudioProvider = ({ children }) => {
       toggleMute,
       canvasUrl,
       rightPanelOpen,
+      setRightPanelOpen,
       rightPanelTab,
+      setRightPanelTab,
       toggleRightPanel,
       registerSyncHandler,
     ]

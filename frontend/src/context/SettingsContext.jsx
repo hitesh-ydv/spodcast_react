@@ -4,52 +4,249 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { notify } from "@/utils/toast";
 
-const STORAGE_KEY = "spodcast:settings";
+const API_URL2 = import.meta.env.VITE_API_URL2;
 
-const DEFAULT_SETTINGS = {
+const LEGACY_KEYS = [
+  "user",
+  "spodcast:settings",
+  "download-quality",
+  "spodcast:shuffle",
+  "spodcast:repeat",
+  "spodcast:volume",
+  "spodcast:recent-searches",
+  "userActivity",
+];
+
+export const DEFAULT_SETTINGS = {
   streamQuality: "320", // "auto" | "96" | "160" | "320"
   downloadQuality: 4, // 1=48, 2=96, 3=160, 4=320
   autoplay: true,
   showCanvas: true,
   ambientColors: true,
   showEqualizer: true,
+  shuffle: false,
+  repeatMode: "off", // "off" | "all" | "one"
+  volume: 85,
+  rightPanelOpen: true,
 };
 
 const SettingsContext = createContext();
 
-function readSettings() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
-  } catch {
-    return DEFAULT_SETTINGS;
-  }
-}
-
 export const SettingsProvider = ({ children }) => {
-  const [settings, setSettings] = useState(readSettings);
+  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+  const [recentSearches, setRecentSearches] = useState([]);
+  const [activityItems, setActivityItems] = useState([]);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
+  // Batch rapid updates (e.g. volume slider drags) into a single PATCH call
+  const pendingPatchRef = useRef({});
+  const patchTimerRef = useRef(null);
+
+  const flushPreferencesPatch = useCallback(async () => {
+    const patch = pendingPatchRef.current;
+    pendingPatchRef.current = {};
+    if (patchTimerRef.current) {
+      clearTimeout(patchTimerRef.current);
+      patchTimerRef.current = null;
+    }
+
+    const token = localStorage.getItem("token");
+    if (!token || Object.keys(patch).length === 0) return;
+
+    try {
+      await fetch(`${API_URL2}/api/user-data/preferences`, {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(patch),
+      });
+    } catch {
+      // Non-blocking background sync
+    }
+  }, []);
+
+  const schedulePreferencesPatch = useCallback(
+    (partial) => {
+      pendingPatchRef.current = { ...pendingPatchRef.current, ...partial };
+      if (patchTimerRef.current) clearTimeout(patchTimerRef.current);
+      patchTimerRef.current = setTimeout(flushPreferencesPatch, 450);
+    },
+    [flushPreferencesPatch]
+  );
+
+  // Flush any pending patch before unmount
+  useEffect(() => {
+    return () => {
+      if (patchTimerRef.current) {
+        clearTimeout(patchTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Remove legacy user data keys from browser localStorage once
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-      localStorage.setItem("download-quality", String(settings.downloadQuality));
-    } catch {}
+      for (const key of LEGACY_KEYS) {
+        localStorage.removeItem(key);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const bootstrapUserData = useCallback(async () => {
+    const token = localStorage.getItem("token");
+    if (!token) return;
+
+    try {
+      const res = await fetch(`${API_URL2}/api/user-data/bootstrap`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data?.success && data.data) {
+        if (data.data.preferences) {
+          setSettings({ ...DEFAULT_SETTINGS, ...data.data.preferences });
+        }
+        if (Array.isArray(data.data.recentSearches)) {
+          setRecentSearches(data.data.recentSearches);
+        }
+        if (Array.isArray(data.data.activity)) {
+          setActivityItems(data.data.activity);
+        }
+      }
+    } catch {
+      // Keep defaults on transient network error
+    }
+  }, []);
+
+  useEffect(() => {
+    bootstrapUserData();
+  }, [bootstrapUserData]);
+
+  const clearUserData = useCallback(() => {
+    if (patchTimerRef.current) {
+      clearTimeout(patchTimerRef.current);
+      patchTimerRef.current = null;
+    }
+    pendingPatchRef.current = {};
+    setSettings(DEFAULT_SETTINGS);
+    setRecentSearches([]);
+    setActivityItems([]);
+  }, []);
+
+  const updateSetting = useCallback(
+    (key, value) => {
+      setSettings((prev) => {
+        if (prev[key] === value) return prev;
+        return { ...prev, [key]: value };
+      });
+      schedulePreferencesPatch({ [key]: value });
+    },
+    [schedulePreferencesPatch]
+  );
+
+  const resetSettings = useCallback(async () => {
+    const previous = settings;
+    setSettings(DEFAULT_SETTINGS);
+
+    const token = localStorage.getItem("token");
+    if (!token) {
+      notify.success("Settings reset to defaults", { id: "settings" });
+      return;
+    }
+
+    try {
+      pendingPatchRef.current = {};
+      if (patchTimerRef.current) {
+        clearTimeout(patchTimerRef.current);
+        patchTimerRef.current = null;
+      }
+      const res = await fetch(`${API_URL2}/api/user-data/preferences`, {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(DEFAULT_SETTINGS),
+      });
+      if (!res.ok) throw new Error("Reset failed");
+      notify.success("Settings reset to defaults", { id: "settings" });
+    } catch {
+      setSettings(previous);
+      notify.error("Couldn't reset settings", { id: "settings" });
+    }
   }, [settings]);
 
-  const updateSetting = useCallback((key, value) => {
-    setSettings((prev) => ({ ...prev, [key]: value }));
+  const addRecentSearch = useCallback(async (term) => {
+    const clean = String(term || "").trim().slice(0, 120);
+    if (clean.length < 2) return;
+
+    setRecentSearches((prev) =>
+      [
+        clean,
+        ...prev.filter((s) => s.toLowerCase() !== clean.toLowerCase()),
+      ].slice(0, 12)
+    );
+
+    const token = localStorage.getItem("token");
+    if (!token) return;
+    try {
+      await fetch(`${API_URL2}/api/user-data/searches`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ query: clean }),
+      });
+    } catch {
+      // Non-blocking sync
+    }
   }, []);
 
-  const resetSettings = useCallback(() => {
-    setSettings(DEFAULT_SETTINGS);
-    notify.success("Settings reset to defaults", { id: "settings" });
+  const removeRecentSearch = useCallback(async (term) => {
+    setRecentSearches((prev) => prev.filter((s) => s !== term));
+
+    const token = localStorage.getItem("token");
+    if (!token) return;
+    try {
+      await fetch(
+        `${API_URL2}/api/user-data/searches/${encodeURIComponent(term)}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+    } catch {
+      // Non-blocking sync
+    }
   }, []);
+
+  const clearRecentSearches = useCallback(async () => {
+    const previous = recentSearches;
+    setRecentSearches([]);
+
+    const token = localStorage.getItem("token");
+    if (!token) return;
+    try {
+      const res = await fetch(`${API_URL2}/api/user-data/searches`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error("Clear failed");
+      notify.success("Search history cleared", { id: "settings-clear" });
+    } catch {
+      setRecentSearches(previous);
+      notify.error("Couldn't clear search history", { id: "settings-clear" });
+    }
+  }, [recentSearches]);
 
   const openSettings = useCallback(() => setIsSettingsOpen(true), []);
   const closeSettings = useCallback(() => setIsSettingsOpen(false), []);
@@ -59,11 +256,33 @@ export const SettingsProvider = ({ children }) => {
       settings,
       updateSetting,
       resetSettings,
+      recentSearches,
+      addRecentSearch,
+      removeRecentSearch,
+      clearRecentSearches,
+      activityItems,
+      setActivityItems,
+      bootstrapUserData,
+      clearUserData,
       isSettingsOpen,
       openSettings,
       closeSettings,
     }),
-    [settings, updateSetting, resetSettings, isSettingsOpen, openSettings, closeSettings]
+    [
+      settings,
+      updateSetting,
+      resetSettings,
+      recentSearches,
+      addRecentSearch,
+      removeRecentSearch,
+      clearRecentSearches,
+      activityItems,
+      bootstrapUserData,
+      clearUserData,
+      isSettingsOpen,
+      openSettings,
+      closeSettings,
+    ]
   );
 
   return (

@@ -1,103 +1,103 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import { createContext, useCallback, useContext, useMemo } from "react";
+import { useSettings } from "@/context/SettingsContext";
 
+const API_URL2 = import.meta.env.VITE_API_URL2;
 const ActivityContext = createContext();
 
-const STORAGE_KEY = "userActivity";
-
 export const ActivityProvider = ({ children }) => {
-  const [activity, setActivity] = useState([]);
-  const [topActivity, setTopActivity] = useState([]);
+  const { activityItems, setActivityItems, bootstrapUserData } = useSettings();
 
-  // 🔹 load from localStorage
-  const loadActivity = useCallback(() => {
-    const data = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
-    setActivity(data);
-  }, []);
+  const recordActivity = useCallback(
+    async (item) => {
+      const id = String(item?.id || "").trim();
+      const type = String(item?.type || "").toLowerCase();
+      if (!id || !type) return;
 
-  // 🔹 record activity
-  const recordActivity = (item) => {
-    let updated = [...activity];
-
-    const index = updated.findIndex((a) => a.id === item.id);
-
-    if (index !== -1) {
-      updated[index].lastPlayed = Date.now();
-      updated[index].playCount += 1;
-    } else {
-      updated.push({
-        ...item,
-        lastPlayed: Date.now(),
-        playCount: 1,
+      const now = Date.now();
+      setActivityItems((prev) => {
+        const list = Array.isArray(prev) ? prev : [];
+        const idx = list.findIndex((a) => String(a.id) === id && a.type === type);
+        if (idx !== -1) {
+          const next = [...list];
+          next[idx] = {
+            ...next[idx],
+            title: item.title || item.name || next[idx].title || "",
+            image: item.image || next[idx].image || "",
+            playCount: (Number(next[idx].playCount) || 1) + 1,
+            lastPlayed: now,
+          };
+          return next;
+        }
+        return [
+          {
+            id,
+            type,
+            title: item.title || item.name || "",
+            image: item.image || "",
+            playCount: 1,
+            lastPlayed: now,
+          },
+          ...list,
+        ].slice(0, 40);
       });
-    }
 
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-    setActivity(updated);
-  };
-
-  const computeTopActivity = useCallback(() => {
-    const qualified = activity.filter(item => {
-      if (item.type === "song") return item.playCount >= 3;
-      if (["album", "playlist", "artist"].includes(item.type)) return item.playCount >= 3;
-      return false;
-    });
-
-    const liked = activity.find(item => item.type === "liked");
-
-    if (qualified.length === 0) {
-      setTopActivity([]);
-      return;
-    }
-
-    qualified.sort((a, b) => a.lastPlayed - b.lastPlayed);
-
-    let result = [];
-
-    if (liked) {
-      result.push(liked, qualified[0]);
-
-      for (let i = 1; i < qualified.length; i++) {
-        result.push(qualified[i]);
-        if (result.length === 8) break;
+      const token = localStorage.getItem("token");
+      if (!token) return;
+      try {
+        await fetch(`${API_URL2}/api/user-data/activity`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            id,
+            type,
+            title: item.title || item.name || "",
+            image: item.image || "",
+          }),
+        });
+      } catch {
+        // Non-blocking sync
       }
-    } else {
-      result = qualified.slice(0, 8);
-    }
+    },
+    [setActivityItems]
+  );
 
-    if (result.length < 2) {
-      setTopActivity([]);
-      return;
-    }
+  const topActivity = useMemo(() => {
+    const list = Array.isArray(activityItems) ? activityItems : [];
+    const qualified = list.filter(
+      (item) =>
+        ["song", "album", "playlist", "artist"].includes(item.type) &&
+        (Number(item.playCount) || 0) >= 3
+    );
+    const liked = list.find((item) => item.type === "liked");
 
-    let count = result.length;
+    if (qualified.length === 0) return [];
+    const sorted = [...qualified].sort(
+      (a, b) => (Number(a.lastPlayed) || 0) - (Number(b.lastPlayed) || 0)
+    );
 
-    if (count >= 8) count = 8;
-    else if (count >= 6) count = 6;
-    else if (count >= 4) count = 4;
-    else count = 2;
+    const result = liked ? [liked, ...sorted].slice(0, 8) : sorted.slice(0, 8);
+    if (result.length < 2) return [];
 
-    setTopActivity(result.slice(0, count));
-  }, [activity]);
+    const count =
+      result.length >= 8 ? 8 : result.length >= 6 ? 6 : result.length >= 4 ? 4 : 2;
+    return result.slice(0, count);
+  }, [activityItems]);
 
-  // 🔄 load once
-  useEffect(() => {
-    loadActivity();
-  }, [loadActivity]);
-
-  // 🔄 recompute when activity changes
-  useEffect(() => {
-    computeTopActivity();
-  }, [computeTopActivity]);
+  const value = useMemo(
+    () => ({
+      activity: activityItems,
+      topActivity,
+      recordActivity,
+      refreshActivity: bootstrapUserData,
+    }),
+    [activityItems, topActivity, recordActivity, bootstrapUserData]
+  );
 
   return (
-    <ActivityContext.Provider
-      value={{
-        activity,
-        topActivity,
-        recordActivity,
-        refreshActivity: loadActivity,
-      }}
-    >
+    <ActivityContext.Provider value={value}>
       {children}
     </ActivityContext.Provider>
   );

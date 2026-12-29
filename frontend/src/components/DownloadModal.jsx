@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Download, X } from "lucide-react";
 import { getArtistNames, getImageUrl } from "@/utils/media";
+import { useSettings } from "@/context/SettingsContext";
 
 const QUALITIES = [
   { label: "48 kbps", desc: "Data saver", index: 1 },
@@ -11,16 +12,16 @@ const QUALITIES = [
 ];
 
 export default function DownloadModal({ open, onClose, song, onDownload }) {
+  const { settings, updateSetting } = useSettings();
   const [fileName, setFileName] = useState("");
-  const [quality, setQuality] = useState(4);
+  const [quality, setQuality] = useState(settings.downloadQuality || 4);
   const [remember, setRemember] = useState(true);
 
   useEffect(() => {
     if (!song) return;
     setFileName(song.name || "");
-    const savedQuality = localStorage.getItem("download-quality");
-    if (savedQuality) setQuality(Number(savedQuality));
-  }, [song]);
+    setQuality(Number(settings.downloadQuality) || 4);
+  }, [song, settings.downloadQuality]);
 
   useEffect(() => {
     if (!open) return;
@@ -32,7 +33,7 @@ export default function DownloadModal({ open, onClose, song, onDownload }) {
   }, [open, onClose]);
 
   const handleDownload = () => {
-    if (remember) localStorage.setItem("download-quality", String(quality));
+    if (remember) updateSetting("downloadQuality", quality);
     onDownload({ fileName: fileName.trim(), quality });
   };
 

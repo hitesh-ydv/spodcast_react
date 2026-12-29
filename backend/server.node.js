@@ -17,9 +17,11 @@ import lastPlayed from "./src/routes/lastPlayed.js";
 import roomRoutes from "./src/routes/room.routes.js";
 import quickPicksRoutes from "./src/routes/quickPicks.routes.js";
 import recommendationRoutes from "./src/routes/recommendation.routes.js";
+import userDataRoutes from "./src/routes/userData.routes.js";
 import { allowedOrigins as baseAllowedOrigins } from "./src/config/cors.js";
 import { isValidRoomCode } from "./src/utils/response.js";
 import { createD1HttpClient } from "./src/utils/d1Http.js";
+import { generatePublicId } from "./src/repositories/user.repository.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -98,6 +100,7 @@ if (wantD1) {
     "last_played.sql",
     "quick_picks.sql",
     "recommendations.sql",
+    "user_data.sql",
   ];
 
   for (const file of schemaFiles) {
@@ -109,6 +112,40 @@ if (wantD1) {
   const recentCols = sqlite.prepare("PRAGMA table_info(recent_played)").all();
   if (!recentCols.some((col) => col.name === "artists")) {
     sqlite.exec("ALTER TABLE recent_played ADD COLUMN artists TEXT DEFAULT ''");
+  }
+
+  // Keep existing SQLite users table compatible with Dual-ID schema
+  const userCols = new Set(
+    sqlite.prepare("PRAGMA table_info(users)").all().map((col) => col.name)
+  );
+  if (!userCols.has("public_id")) {
+    sqlite.exec("ALTER TABLE users ADD COLUMN public_id TEXT");
+  }
+  if (!userCols.has("role")) {
+    sqlite.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
+  }
+  if (!userCols.has("status")) {
+    sqlite.exec("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
+  }
+  if (!userCols.has("token_version")) {
+    sqlite.exec("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1");
+  }
+  if (!userCols.has("updated_at")) {
+    sqlite.exec("ALTER TABLE users ADD COLUMN updated_at INTEGER");
+  }
+  if (!userCols.has("last_login_at")) {
+    sqlite.exec("ALTER TABLE users ADD COLUMN last_login_at INTEGER");
+  }
+  sqlite.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_public_id ON users(public_id)");
+
+  const missingPublicIds = sqlite
+    .prepare("SELECT id FROM users WHERE public_id IS NULL OR public_id = ''")
+    .all();
+  if (missingPublicIds.length > 0) {
+    const assignPublicId = sqlite.prepare("UPDATE users SET public_id = ? WHERE id = ?");
+    for (const row of missingPublicIds) {
+      assignPublicId.run(generatePublicId(), row.id);
+    }
   }
 
   const getPreparedStatement = (sql) => {
@@ -493,6 +530,7 @@ app.route("/api/last-played", lastPlayed);
 app.route("/api/room", roomRoutes);
 app.route("/api/quick-picks", quickPicksRoutes);
 app.route("/api/recommendations", recommendationRoutes);
+app.route("/api/user-data", userDataRoutes);
 
 app.get("/health", async (c) => {
   try {

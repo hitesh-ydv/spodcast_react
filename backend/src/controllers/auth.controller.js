@@ -1,4 +1,8 @@
-import { googleLogin as googleLoginService } from "../services/auth.service.js";
+import {
+  googleLogin as googleLoginService,
+  logoutAllDevices as logoutAllDevicesService,
+} from "../services/auth.service.js";
+import { evictAuthCache } from "../middleware/auth.js";
 import { readJsonBody, cleanString } from "../utils/response.js";
 
 export const googleLogin = async (c) => {
@@ -7,10 +11,7 @@ export const googleLogin = async (c) => {
 
   const idToken = cleanString(data.idToken, 4096);
   if (!idToken) {
-    return c.json(
-      { success: false, message: "idToken is required" },
-      400
-    );
+    return c.json({ success: false, message: "idToken is required" }, 400);
   }
 
   try {
@@ -25,9 +26,30 @@ export const googleLogin = async (c) => {
     return c.json(
       {
         success: false,
-        message: "Authentication failed",
+        message: err?.message === "Account is disabled"
+          ? "Account is disabled"
+          : "Authentication failed",
       },
-      401
+      err?.message === "Account is disabled" ? 403 : 401
+    );
+  }
+};
+
+export const logoutAll = async (c) => {
+  try {
+    const user = c.get("user");
+    await logoutAllDevicesService(c.env.music_db, user.id);
+    evictAuthCache(user.publicId, user.id);
+    c.header("Cache-Control", "no-store");
+    return c.json({
+      success: true,
+      message: "Signed out of all devices",
+    });
+  } catch (err) {
+    console.error("logoutAll error:", err);
+    return c.json(
+      { success: false, message: "Failed to revoke sessions" },
+      500
     );
   }
 };

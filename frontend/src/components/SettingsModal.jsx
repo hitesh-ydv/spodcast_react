@@ -8,11 +8,17 @@ import {
   Keyboard,
   RotateCcw,
   Trash2,
+  LogOut,
 } from "lucide-react";
 import { useSettings } from "@/context/SettingsContext";
 import { useAudio } from "@/context/AudioContext";
 import { useRecent } from "@/context/RecentContext";
+import { useLibrary } from "@/context/LibraryContext";
+import { useQuickPicks } from "@/context/QuickPicksContext";
+import { broadcastLogout } from "@/utils/logoutChannel";
 import { notify } from "@/utils/toast";
+
+const API_URL2 = import.meta.env.VITE_API_URL2;
 
 const TABS = [
   { id: "playback", label: "Playback", icon: Sliders },
@@ -78,10 +84,19 @@ function Toggle({ checked, onChange, label, description }) {
 }
 
 export default function SettingsModal({ isOpen, onClose }) {
-  const { settings, updateSetting, resetSettings } = useSettings();
+  const {
+    settings,
+    updateSetting,
+    resetSettings,
+    clearRecentSearches,
+    clearUserData,
+  } = useSettings();
   const { rightPanelOpen, setRightPanelOpen } = useAudio();
-  const { clearRecent } = useRecent();
+  const { clearRecent, clearRecentPlayed } = useRecent();
+  const { clearLibraryData } = useLibrary();
+  const { clearQuickPicksData } = useQuickPicks();
   const [tab, setTab] = useState("playback");
+  const [loggingOutAll, setLoggingOutAll] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -92,12 +107,28 @@ export default function SettingsModal({ isOpen, onClose }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [isOpen, onClose]);
 
-  const handleClearSearchHistory = () => {
+  const handleLogoutAllDevices = async () => {
+    const token = localStorage.getItem("token");
+    if (!token || loggingOutAll) return;
+    setLoggingOutAll(true);
     try {
-      localStorage.removeItem("spodcast:recent-searches");
-      notify.success("Search history cleared", { id: "settings-clear" });
+      const res = await fetch(`${API_URL2}/api/auth/logout-all`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error("Failed");
+      localStorage.removeItem("token");
+      localStorage.removeItem("user");
+      clearLibraryData();
+      clearRecentPlayed();
+      clearQuickPicksData();
+      clearUserData();
+      broadcastLogout();
+      onClose();
+      window.location.href = "/login";
     } catch {
-      notify.error("Couldn't clear search history", { id: "settings-clear" });
+      notify.error("Couldn't sign out all devices", { id: "logout-all" });
+      setLoggingOutAll(false);
     }
   };
 
@@ -268,12 +299,12 @@ export default function SettingsModal({ isOpen, onClose }) {
                           Search history
                         </p>
                         <p className="text-xs text-[#b3b3b3] mt-0.5">
-                          Remove locally saved recent search terms.
+                          Remove synced recent search terms from your account.
                         </p>
                       </div>
                       <button
                         type="button"
-                        onClick={handleClearSearchHistory}
+                        onClick={clearRecentSearches}
                         className="px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 btn-press"
                       >
                         <Trash2 size={13} />
@@ -316,6 +347,26 @@ export default function SettingsModal({ isOpen, onClose }) {
                       >
                         <RotateCcw size={13} />
                         Reset
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-4 p-4 rounded-lg bg-[#222222] border border-red-500/15">
+                      <div>
+                        <p className="text-sm font-semibold text-white">
+                          Sign out of all devices
+                        </p>
+                        <p className="text-xs text-[#b3b3b3] mt-0.5">
+                          Immediately revoke active sessions on every phone and browser.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={loggingOutAll}
+                        onClick={handleLogoutAllDevices}
+                        className="px-3.5 py-2 rounded-full bg-red-500/15 hover:bg-red-500/25 text-red-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-60 btn-press"
+                      >
+                        <LogOut size={13} />
+                        {loggingOutAll ? "Signing out..." : "Sign out all"}
                       </button>
                     </div>
                   </div>
