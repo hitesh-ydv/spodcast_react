@@ -63,17 +63,17 @@ export default function LikedSong() {
   return (
     <DetailBackdrop theme={LIKED_THEME}>
       {/* Hero */}
-      <div className="flex flex-col sm:flex-row sm:items-end gap-6 p-6 md:p-8 pt-8 md:pt-10">
+      <div className="flex flex-col items-center text-center sm:flex-row sm:items-end sm:text-left gap-5 sm:gap-6 px-4 sm:px-6 md:px-8 2xl:px-10 pt-6 sm:pt-8 md:pt-10 pb-6">
         <LikedCover
-          className="w-44 h-44 md:w-52 md:h-52 rounded-2xl shadow-[0_18px_50px_rgba(0,0,0,0.6)] border border-white/10"
+          className="w-40 h-40 sm:w-44 sm:h-44 md:w-52 md:h-52 xl:w-60 xl:h-60 2xl:w-64 2xl:h-64 rounded-2xl shadow-[0_18px_50px_rgba(0,0,0,0.6)] border border-white/10 shrink-0"
           iconSize={76}
         />
 
-        <div className="space-y-2">
+        <div className="space-y-2 min-w-0">
           <span className="inline-block text-xs font-bold uppercase tracking-[0.14em] text-violet-200">
             Playlist
           </span>
-          <h1 className="text-3xl sm:text-5xl md:text-6xl font-black tracking-tight text-white">
+          <h1 className="text-3xl sm:text-4xl md:text-5xl xl:text-6xl 2xl:text-7xl font-black tracking-tight text-white leading-tight">
             Liked Songs
           </h1>
           <p className="text-sm font-medium text-zinc-300 tabular-nums">
@@ -103,7 +103,7 @@ export default function LikedSong() {
       ) : (
         <>
           {/* Action + Filter Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-4 px-6 md:px-8 pt-4 pb-5">
+          <div className="flex flex-wrap items-center justify-between gap-4 px-4 sm:px-6 md:px-8 2xl:px-10 pt-4 pb-5">
             <div className="flex items-center gap-3">
               <button
                 type="button"
@@ -140,7 +140,7 @@ export default function LikedSong() {
             </div>
           </div>
 
-          <div className="px-4 md:px-6 space-y-1">
+          <div className="px-2 sm:px-4 md:px-6 2xl:px-8 space-y-1">
             {filteredSongs.map((song, idx) => {
               const sid = getSongId(song);
               const isCurrent = getSongId(currentSong) === sid;

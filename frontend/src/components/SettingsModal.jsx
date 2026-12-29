@@ -9,12 +9,16 @@ import {
   RotateCcw,
   Trash2,
   LogOut,
+  Download,
 } from "lucide-react";
 import { useSettings } from "@/context/SettingsContext";
 import { useAudio } from "@/context/AudioContext";
 import { useRecent } from "@/context/RecentContext";
 import { useLibrary } from "@/context/LibraryContext";
+import { useUserPlaylists } from "@/context/UserPlaylistsContext";
 import { useQuickPicks } from "@/context/QuickPicksContext";
+import { usePWAInstall } from "@/hooks/usePWAInstall";
+import { CROSSFADE_OPTIONS } from "@/utils/audioEngine";
 import { broadcastLogout } from "@/utils/logoutChannel";
 import { notify } from "@/utils/toast";
 
@@ -91,10 +95,18 @@ export default function SettingsModal({ isOpen, onClose }) {
     clearRecentSearches,
     clearUserData,
   } = useSettings();
-  const { rightPanelOpen, setRightPanelOpen } = useAudio();
+  const {
+    rightPanelOpen,
+    setRightPanelOpen,
+    crossfadeSec,
+    setCrossfadeSec,
+    openAudioLab,
+  } = useAudio();
   const { clearRecent, clearRecentPlayed } = useRecent();
   const { clearLibraryData } = useLibrary();
+  const { clearPlaylistsData } = useUserPlaylists();
   const { clearQuickPicksData } = useQuickPicks();
+  const { canInstall, isInstalled, isIOS, promptInstall } = usePWAInstall();
   const [tab, setTab] = useState("playback");
   const [loggingOutAll, setLoggingOutAll] = useState(false);
 
@@ -120,6 +132,7 @@ export default function SettingsModal({ isOpen, onClose }) {
       localStorage.removeItem("token");
       localStorage.removeItem("user");
       clearLibraryData();
+      clearPlaylistsData();
       clearRecentPlayed();
       clearQuickPicksData();
       clearUserData();
@@ -149,7 +162,7 @@ export default function SettingsModal({ isOpen, onClose }) {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
             transition={{ duration: 0.2, ease: "easeOut" }}
-            className="relative w-full max-w-2xl h-[min(560px,86vh)] bg-[#181818] border border-white/10 rounded-xl shadow-2xl overflow-hidden flex flex-col text-white"
+            className="relative w-full max-w-2xl xl:max-w-3xl h-[min(600px,90dvh)] bg-[#181818] border border-white/10 rounded-xl shadow-2xl overflow-hidden flex flex-col text-white"
           >
             {/* Header */}
             <div className="flex items-center justify-between px-6 py-4 border-b border-white/[0.08] shrink-0">
@@ -189,7 +202,7 @@ export default function SettingsModal({ isOpen, onClose }) {
               </nav>
 
               {/* Right Content */}
-              <div className="flex-1 overflow-y-auto studio-scroll p-5 sm:p-6 space-y-5">
+              <div className="flex-1 overflow-y-auto studio-scroll p-4 sm:p-6 space-y-5">
                 {tab === "playback" && (
                   <>
                     <div>
@@ -258,6 +271,52 @@ export default function SettingsModal({ isOpen, onClose }) {
                     </div>
 
                     <div>
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#b3b3b3] mb-3">
+                        Crossfade Songs
+                      </h3>
+                      <div className="flex flex-wrap gap-2">
+                        {CROSSFADE_OPTIONS.map((sec) => {
+                          const active = crossfadeSec === sec;
+                          return (
+                            <button
+                              key={sec}
+                              type="button"
+                              onClick={() => setCrossfadeSec(sec)}
+                              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold tabular-nums transition cursor-pointer ${
+                                active
+                                  ? "bg-white text-black"
+                                  : "bg-[#262626] text-white hover:bg-[#323232]"
+                              }`}
+                            >
+                              {sec === 0 ? "Off" : `${sec}s`}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-lg bg-[#222222] border border-violet-500/20">
+                      <div>
+                        <p className="text-sm font-semibold text-white">
+                          Equalizer, Visualizer & Sleep Timer
+                        </p>
+                        <p className="text-xs text-[#b3b3b3] mt-0.5">
+                          Tune 5-band Web Audio EQ presets or schedule fade-out sleep stop.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          openAudioLab("eq");
+                        }}
+                        className="px-4 py-2 rounded-full studio-gradient-btn text-xs font-semibold text-white shrink-0 cursor-pointer btn-press"
+                      >
+                        Open Audio Lab
+                      </button>
+                    </div>
+
+                    <div>
                       <Toggle
                         checked={settings.autoplay}
                         onChange={(v) => updateSetting("autoplay", v)}
@@ -293,7 +352,39 @@ export default function SettingsModal({ isOpen, onClose }) {
 
                 {tab === "storage" && (
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-4 p-4 rounded-lg bg-[#222222]">
+                    {(canInstall || isIOS || isInstalled) && (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-lg bg-[#222222] border border-violet-500/20">
+                        <div>
+                          <p className="text-sm font-semibold text-white">
+                            Spodcast App (PWA)
+                          </p>
+                          <p className="text-xs text-[#b3b3b3] mt-0.5">
+                            {isInstalled
+                              ? "Already installed on this device."
+                              : isIOS
+                              ? "Tap Share → Add to Home Screen to install."
+                              : "Install Spodcast for instant launch and fullscreen app experience."}
+                          </p>
+                        </div>
+                        {!isInstalled && !isIOS && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const outcome = await promptInstall();
+                              if (outcome === "accepted") {
+                                notify.success("Spodcast installed!", { id: "pwa-install" });
+                              }
+                            }}
+                            className="px-4 py-2 rounded-full studio-gradient-btn text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 btn-press"
+                          >
+                            <Download size={13} />
+                            Install
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-lg bg-[#222222]">
                       <div>
                         <p className="text-sm font-semibold text-white">
                           Search history
@@ -312,7 +403,7 @@ export default function SettingsModal({ isOpen, onClose }) {
                       </button>
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 p-4 rounded-lg bg-[#222222]">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-lg bg-[#222222]">
                       <div>
                         <p className="text-sm font-semibold text-white">
                           Recently played history
@@ -331,7 +422,7 @@ export default function SettingsModal({ isOpen, onClose }) {
                       </button>
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 p-4 rounded-lg bg-[#222222]">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-lg bg-[#222222]">
                       <div>
                         <p className="text-sm font-semibold text-white">
                           Reset all settings
@@ -350,7 +441,7 @@ export default function SettingsModal({ isOpen, onClose }) {
                       </button>
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 p-4 rounded-lg bg-[#222222] border border-red-500/15">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-lg bg-[#222222] border border-red-500/15">
                       <div>
                         <p className="text-sm font-semibold text-white">
                           Sign out of all devices

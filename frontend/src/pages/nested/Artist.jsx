@@ -144,12 +144,12 @@ export default function Artist() {
   return (
     <DetailBackdrop theme={theme}>
       {/* Hero — matches Album & Playlist proportions */}
-      <div className="flex flex-col sm:flex-row sm:items-end gap-6 p-6 md:p-8 pt-8 md:pt-10">
+      <div className="flex flex-col items-center text-center sm:flex-row sm:items-end sm:text-left gap-5 sm:gap-6 px-4 sm:px-6 md:px-8 2xl:px-10 pt-6 sm:pt-8 md:pt-10 pb-6">
         <SmartImage
           src={imageUrl}
           alt={artist.name}
           eager
-          className="w-44 h-44 md:w-52 md:h-52 rounded-full object-cover shadow-[0_18px_50px_rgba(0,0,0,0.65)] border border-white/10 shrink-0"
+          className="w-40 h-40 sm:w-44 sm:h-44 md:w-52 md:h-52 xl:w-60 xl:h-60 2xl:w-64 2xl:h-64 rounded-full object-cover shadow-[0_18px_50px_rgba(0,0,0,0.65)] border border-white/10 shrink-0"
         />
 
         <div className="min-w-0 space-y-2">
@@ -157,10 +157,10 @@ export default function Artist() {
             <BadgeCheck size={16} fill="#38bdf8" className="text-[#121212]" />
             Verified Artist
           </span>
-          <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-white line-clamp-2 leading-tight">
+          <h1 className="text-2xl sm:text-4xl md:text-5xl xl:text-6xl 2xl:text-7xl font-black tracking-tight text-white line-clamp-2 leading-tight">
             {artist.name}
           </h1>
-          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-zinc-300 pt-1">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs font-semibold text-zinc-300 pt-1">
             <span className="tabular-nums">
               {formatCount(artist.followerCount)} followers
             </span>
@@ -180,7 +180,7 @@ export default function Artist() {
       {/* Seamless tinted content wash */}
       <div className="relative" style={{ background: theme.contentScrim }}>
         {/* Action Bar — identical rhythm to Album & Playlist */}
-        <div className="flex items-center gap-3 px-6 md:px-8 pt-5 pb-5">
+        <div className="flex flex-wrap items-center gap-3 px-4 sm:px-6 md:px-8 2xl:px-10 pt-5 pb-5">
           <button
             type="button"
             onClick={handlePlayAll}
@@ -262,14 +262,14 @@ export default function Artist() {
 
         {/* Popular Track Table — matches Album & Playlist table header */}
         {topSongs.length > 0 && (
-          <div className="px-4 md:px-6 space-y-0.5">
+          <div className="px-2 sm:px-4 md:px-6 2xl:px-8 space-y-0.5">
             <h2 className="text-xl font-bold tracking-tight text-white px-2 mb-2">
               Popular
             </h2>
-            <div className="flex items-center gap-3.5 px-3 py-2 mb-1 border-b border-white/[0.08] text-[11px] font-semibold uppercase tracking-wider text-[#b3b3b3]">
+            <div className="flex items-center gap-2.5 sm:gap-3.5 px-2 sm:px-3 py-2 mb-1 border-b border-white/[0.08] text-[11px] font-semibold uppercase tracking-wider text-[#b3b3b3]">
               <span className="w-6 text-center">#</span>
               <span className="flex-1">Title</span>
-              <span className="hidden md:block w-44">Album</span>
+              <span className="hidden lg:block w-44 xl:w-56 2xl:w-64">Album</span>
               <span className="hidden sm:flex w-10 justify-end">
                 <Clock size={14} />
               </span>

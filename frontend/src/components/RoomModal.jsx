@@ -101,7 +101,7 @@ export default function RoomModal({ isOpen, onClose }) {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
             transition={{ duration: 0.2, ease: "easeOut" }}
-            className="relative w-full max-w-md bg-[#181818] border border-white/10 rounded-xl p-6 shadow-2xl text-white overflow-hidden"
+            className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto studio-scroll bg-[#181818] border border-white/10 rounded-xl p-4 sm:p-6 shadow-2xl text-white"
           >
             <div className="pointer-events-none absolute -top-24 -left-24 w-48 h-48 bg-violet-500/15 rounded-full blur-3xl" />
 
@@ -149,8 +149,8 @@ export default function RoomModal({ isOpen, onClose }) {
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between bg-[#09090e] p-3 rounded-xl border border-white/[0.08]">
-                      <span className="text-xl font-black tracking-[0.2em] studio-text-gradient font-mono">
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-[#09090e] p-3 rounded-xl border border-white/[0.08]">
+                      <span className="text-lg sm:text-xl font-black tracking-[0.18em] sm:tracking-[0.2em] studio-text-gradient font-mono">
                         {room.code}
                       </span>
                       <div className="flex items-center gap-1.5">
@@ -252,7 +252,7 @@ export default function RoomModal({ isOpen, onClose }) {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between bg-white/[0.04] px-3.5 py-2 rounded-2xl border border-white/[0.06]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-white/[0.04] px-3 sm:px-3.5 py-2 rounded-2xl border border-white/[0.06]">
                     <span className="text-xs text-zinc-400 font-medium flex items-center gap-1.5">
                       <Smile size={14} /> React
                     </span>

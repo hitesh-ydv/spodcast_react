@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { lazy, Suspense, useEffect, useState, useCallback } from "react";
 import axios from "axios";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -9,6 +9,21 @@ import BrandMark from "@/components/BrandMark";
 import { AudioProvider } from "@/context/AudioContext";
 import { RoomProvider } from "@/context/RoomContext";
 import { useOffline } from "@/context/OfflineProvider";
+import { useUserPlaylists } from "@/context/UserPlaylistsContext";
+import { useAudio } from "@/context/AudioContext";
+
+const PlaylistModal = lazy(() => import("@/components/PlaylistModal"));
+const AudioLabModal = lazy(() => import("@/components/AudioLabModal"));
+
+function AudioLabHost() {
+  const { isAudioLabOpen } = useAudio();
+  if (!isAudioLabOpen) return null;
+  return (
+    <Suspense fallback={null}>
+      <AudioLabModal />
+    </Suspense>
+  );
+}
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -16,6 +31,7 @@ export default function DashboardLayout() {
   const [loading, setLoading] = useState(true);
   const [maintenance, setMaintenance] = useState(false);
   const { showOfflineBanner, isSlowNetwork } = useOffline();
+  const { modalState } = useUserPlaylists();
 
   const init = useCallback(async () => {
     setLoading(true);
@@ -62,7 +78,7 @@ export default function DashboardLayout() {
         )}
 
         {!loading && !maintenance && (
-          <div className="flex flex-col h-dvh w-screen overflow-hidden bg-black text-white">
+          <div className="flex flex-col h-dvh w-full overflow-hidden bg-black text-white safe-top safe-x">
             <Navbar />
 
             <main className="flex-1 min-h-0 overflow-hidden">
@@ -72,6 +88,14 @@ export default function DashboardLayout() {
             <Footer />
 
             <OfflineBanner isOffline={showOfflineBanner} isSlow={isSlowNetwork} />
+
+            {modalState.open && (
+              <Suspense fallback={null}>
+                <PlaylistModal />
+              </Suspense>
+            )}
+
+            <AudioLabHost />
           </div>
         )}
       </RoomProvider>

@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Heart, Disc3, Users, ListMusic, History } from "lucide-react";
 import { useCurrentUser } from "@/hooks/service";
 import { useLibrary } from "@/context/LibraryContext";
+import { useUserPlaylists } from "@/context/UserPlaylistsContext";
 import { useRecent } from "@/context/RecentContext";
 import StudioLoader from "@/components/StudioLoader";
 import { extractDominantColor, DEFAULT_THEME } from "@/utils/extractColor";
@@ -12,6 +13,7 @@ export default function UserProfile() {
   const navigate = useNavigate();
   const { data: user, isLoading } = useCurrentUser();
   const { likedSongs, library } = useLibrary();
+  const { playlists: customPlaylists } = useUserPlaylists();
   const { recentPlayed } = useRecent();
   const [theme, setTheme] = useState(DEFAULT_THEME);
 
@@ -45,7 +47,9 @@ export default function UserProfile() {
 
   const artistCount = library.filter((i) => (i.itemType || i.item_type) === "artist").length;
   const albumCount = library.filter((i) => (i.itemType || i.item_type) === "album").length;
-  const playlistCount = library.filter((i) => (i.itemType || i.item_type) === "playlist").length;
+  const playlistCount =
+    library.filter((i) => (i.itemType || i.item_type) === "playlist").length +
+    customPlaylists.length;
 
   const stats = [
     { label: "Liked Songs", value: likedSongs.length, icon: Heart, to: "/liked" },
@@ -58,17 +62,17 @@ export default function UserProfile() {
   return (
     <div className="min-h-full pb-12" style={{ background: theme.pageGradient }}>
       <div
-        className="flex flex-col sm:flex-row sm:items-end gap-6 p-6 md:p-8"
+        className="flex flex-col items-center text-center sm:flex-row sm:items-end sm:text-left gap-5 sm:gap-6 px-4 sm:px-6 md:px-8 2xl:px-10 py-6 md:py-8"
         style={{ background: theme.heroGradient }}
       >
         {user.avatar ? (
           <img
             src={user.avatar}
             alt={user.name}
-            className="w-36 h-36 md:w-44 md:h-44 rounded-full object-cover shadow-2xl border border-white/15 shrink-0"
+            className="w-32 h-32 sm:w-36 sm:h-36 md:w-44 md:h-44 2xl:w-52 2xl:h-52 rounded-full object-cover shadow-2xl border border-white/15 shrink-0"
           />
         ) : (
-          <div className="w-36 h-36 md:w-44 md:h-44 rounded-full studio-gradient-btn flex items-center justify-center text-5xl font-black text-white shadow-2xl shrink-0">
+          <div className="w-32 h-32 sm:w-36 sm:h-36 md:w-44 md:h-44 2xl:w-52 2xl:h-52 rounded-full studio-gradient-btn flex items-center justify-center text-4xl sm:text-5xl font-black text-white shadow-2xl shrink-0">
             {user.name?.charAt(0)?.toUpperCase() || "U"}
           </div>
         )}
@@ -77,7 +81,7 @@ export default function UserProfile() {
           <span className="inline-block text-xs font-bold uppercase tracking-[0.14em] text-zinc-200/80">
             Profile
           </span>
-          <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-white truncate">
+          <h1 className="text-2xl sm:text-4xl md:text-5xl 2xl:text-6xl font-black tracking-tight text-white truncate">
             {user.name}
           </h1>
           {user.email && (
@@ -88,9 +92,9 @@ export default function UserProfile() {
         </div>
       </div>
 
-      <div className="p-6 md:p-8">
+      <div className="p-4 sm:p-6 md:p-8 2xl:p-10">
         <h2 className="text-lg font-bold text-white mb-4">Your Library Overview</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-3.5">
           {stats.map(({ label, value, icon: Icon, to }) => (
             <button
               key={label}

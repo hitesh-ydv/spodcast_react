@@ -5,7 +5,7 @@ export default function Notifications() {
   const [tab, setTab] = useState("music");
 
   return (
-    <div className="p-6 md:p-8 max-w-3xl mx-auto">
+    <div className="p-4 sm:p-6 md:p-8 2xl:p-10 max-w-3xl 2xl:max-w-4xl mx-auto">
       <div className="mb-7">
         <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-white flex items-center gap-2.5">
           <Bell size={24} className="text-violet-400" />

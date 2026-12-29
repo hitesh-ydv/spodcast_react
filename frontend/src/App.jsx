@@ -6,6 +6,7 @@ import ProtectedRoute from "./routes/ProtectedRoute";
 import { SearchProvider } from "./context/SearchContext";
 import { RecentProvider } from "./context/RecentContext";
 import { LibraryProvider } from "./context/LibraryContext";
+import { UserPlaylistsProvider } from "./context/UserPlaylistsContext";
 import { QuickPicksProvider } from "./context/QuickPicksContext";
 import { SettingsProvider } from "./context/SettingsContext";
 import { OfflineProvider } from "./context/OfflineProvider";
@@ -76,26 +77,28 @@ function App() {
         <SearchProvider>
           <RecentProvider>
             <LibraryProvider>
-              <QuickPicksProvider>
-                <OfflineProvider>
-                  <ActivityProvider>
-                    <Router>
-                      <Suspense fallback={<RouteFallback />}>
-                        <Routes>
-                          <Route element={<AuthRoute />}>
-                            <Route path="/login" element={<Login />} />
-                            <Route path="/signup" element={<Signup />} />
-                          </Route>
+              <UserPlaylistsProvider>
+                <QuickPicksProvider>
+                  <OfflineProvider>
+                    <ActivityProvider>
+                      <Router>
+                        <Suspense fallback={<RouteFallback />}>
+                          <Routes>
+                            <Route element={<AuthRoute />}>
+                              <Route path="/login" element={<Login />} />
+                              <Route path="/signup" element={<Signup />} />
+                            </Route>
 
-                          <Route element={<ProtectedRoute />}>
-                            <Route path="/*" element={<DashboardLayout />} />
-                          </Route>
-                        </Routes>
-                      </Suspense>
-                    </Router>
-                  </ActivityProvider>
-                </OfflineProvider>
-              </QuickPicksProvider>
+                            <Route element={<ProtectedRoute />}>
+                              <Route path="/*" element={<DashboardLayout />} />
+                            </Route>
+                          </Routes>
+                        </Suspense>
+                      </Router>
+                    </ActivityProvider>
+                  </OfflineProvider>
+                </QuickPicksProvider>
+              </UserPlaylistsProvider>
             </LibraryProvider>
           </RecentProvider>
         </SearchProvider>

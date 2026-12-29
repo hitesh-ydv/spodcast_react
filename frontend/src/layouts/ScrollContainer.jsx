@@ -69,10 +69,10 @@ export default function ScrollContainer({
   return (
     <section className={`relative w-full min-w-0 ${className}`}>
       {(title || clear || actionLabel || headerAction) && (
-        <div className="flex items-end justify-between gap-4 px-5 md:px-6 mb-2">
+        <div className="flex items-end justify-between gap-4 px-3.5 sm:px-5 md:px-6 2xl:px-8 mb-2">
           <div className="min-w-0">
             {title && (
-              <h2 className="text-xl md:text-[22px] font-bold tracking-tight text-white truncate">
+              <h2 className="text-lg sm:text-xl md:text-[22px] 2xl:text-2xl font-bold tracking-tight text-white truncate">
                 {title}
               </h2>
             )}
@@ -111,13 +111,13 @@ export default function ScrollContainer({
           ref={scrollRef}
           className={`flex ${
             direction === "row"
-              ? "flex-row overflow-x-auto gap-0.5 pl-3 md:pl-4 pb-1 overscroll-x-contain"
-              : "flex-col gap-1 px-4 md:px-6"
+              ? "flex-row overflow-x-auto gap-0.5 sm:gap-1 pl-2 sm:pl-3 md:pl-4 2xl:pl-5 pb-1 overscroll-x-contain"
+              : "flex-col gap-1 px-3 sm:px-4 md:px-6 2xl:px-8"
           } scrollbar-hide`}
         >
           {children}
           {direction === "row" && (
-            <span className="w-3 md:w-4 shrink-0" aria-hidden="true" />
+            <span className="w-2 sm:w-3 md:w-4 2xl:w-5 shrink-0" aria-hidden="true" />
           )}
         </div>
 

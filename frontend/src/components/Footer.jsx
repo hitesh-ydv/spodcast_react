@@ -16,6 +16,8 @@ import {
   Search,
   Library,
   Loader2,
+  SlidersHorizontal,
+  Moon,
 } from "lucide-react";
 import { useAudio } from "@/context/AudioContext";
 import { useLibrary } from "@/context/LibraryContext";
@@ -31,11 +33,65 @@ import {
 
 const FullScreenPlayer = lazy(() => import("@/pages/dashboard/FullScreenPlayer"));
 
+function SleepTimerIcon({ sleepTimer, onClick }) {
+  const [label, setLabel] = useState("");
+
+  useEffect(() => {
+    if (sleepTimer.mode !== "time" || !sleepTimer.endsAt) {
+      setLabel("");
+      return;
+    }
+    const tick = () => {
+      const remSec = Math.max(0, Math.ceil((sleepTimer.endsAt - Date.now()) / 1000));
+      const m = Math.floor(remSec / 60);
+      const s = String(remSec % 60).padStart(2, "0");
+      setLabel(`${m}:${s}`);
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [sleepTimer.mode, sleepTimer.endsAt]);
+
+  const active = Boolean(sleepTimer.mode);
+  return (
+    <Tooltip
+      content={
+        sleepTimer.mode === "track"
+          ? "Sleep timer: End of track"
+          : label
+          ? `Sleep timer: ${label}`
+          : "Sleep Timer"
+      }
+    >
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label="Sleep Timer"
+        className={`h-8 rounded-full flex items-center gap-1 transition cursor-pointer ${
+          active
+            ? "px-2.5 text-violet-300 bg-violet-500/15"
+            : "w-8 justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08]"
+        }`}
+      >
+        <Moon size={16} />
+        {label && (
+          <span className="hidden xl:inline text-[11px] font-bold tabular-nums">
+            {label}
+          </span>
+        )}
+      </button>
+    </Tooltip>
+  );
+}
+
 export default function FooterPlayer() {
   const {
     audioUrl,
     currentSong,
     audioRef,
+    deckARef,
+    deckBRef,
+    activeDeck,
     isPlaying,
     isBuffering,
     togglePlayPause,
@@ -50,8 +106,13 @@ export default function FooterPlayer() {
     setVolume,
     volume,
     rightPanelOpen,
+    rightDrawerOpen,
     rightPanelTab,
     toggleRightPanel,
+    eqEnabled,
+    crossfadeSec,
+    sleepTimer,
+    openAudioLab,
   } = useAudio();
 
   const { toggleLike, isLiked } = useLibrary();
@@ -87,7 +148,7 @@ export default function FooterPlayer() {
       audio.removeEventListener("loadedmetadata", updateTime);
       audio.removeEventListener("durationchange", updateTime);
     };
-  }, [audioRef, audioUrl, currentSong?.id]);
+  }, [audioRef, activeDeck, audioUrl, currentSong?.id]);
 
   // Global keyboard shortcuts (disabled when typing inside inputs)
   useEffect(() => {
@@ -182,11 +243,22 @@ export default function FooterPlayer() {
 
   return (
     <>
-      {/* Hidden audio element always mounted inside AudioContext consumer */}
-      {audioUrl && <audio ref={audioRef} src={audioUrl} preload="metadata" className="hidden" />}
+      {/* Permanent dual <audio> decks for seamless Web Audio EQ & equal-power crossfade */}
+      <audio
+        ref={deckARef}
+        crossOrigin="anonymous"
+        preload="auto"
+        className="hidden"
+      />
+      <audio
+        ref={deckBRef}
+        crossOrigin="anonymous"
+        preload="auto"
+        className="hidden"
+      />
 
-      {/* Desktop Player Bar — 3-column grid keeps playback controls locked to exact horizontal center */}
-      <footer className="hidden md:grid grid-cols-[minmax(0,1fr)_minmax(0,600px)_minmax(0,1fr)] items-center gap-4 h-[82px] px-4 bg-black shrink-0">
+      {/* Desktop / Tablet Player Bar — adaptive 3-column grid keeps playback controls balanced from 768px to 4K */}
+      <footer className="hidden md:grid grid-cols-[minmax(170px,1fr)_minmax(240px,1.4fr)_auto] lg:grid-cols-[minmax(0,1fr)_minmax(0,560px)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,640px)_minmax(0,1fr)] 2xl:grid-cols-[minmax(0,1fr)_minmax(0,760px)_minmax(0,1fr)] items-center gap-3 lg:gap-4 h-[78px] lg:h-[82px] 2xl:h-[88px] px-3 lg:px-4 2xl:px-6 bg-black shrink-0">
         {/* Left: Track Info */}
         <div className="flex items-center gap-3 min-w-0">
           {currentSong ? (
@@ -381,14 +453,14 @@ export default function FooterPlayer() {
         </div>
 
         {/* Right: Utilities */}
-        <div className="flex items-center justify-end gap-1.5 min-w-0">
+        <div className="flex items-center justify-end gap-1 lg:gap-1.5 min-w-0">
           <Tooltip content="Now Playing panel">
             <button
               type="button"
               onClick={() => toggleRightPanel("now-playing")}
               aria-label="Toggle Now Playing panel"
               className={`p-2 rounded-full transition cursor-pointer ${
-                rightPanelOpen && rightPanelTab === "now-playing"
+                (rightPanelOpen || rightDrawerOpen) && rightPanelTab === "now-playing"
                   ? "text-violet-400 bg-violet-500/15"
                   : "text-zinc-400 hover:text-white hover:bg-white/[0.08]"
               }`}
@@ -403,7 +475,7 @@ export default function FooterPlayer() {
               onClick={() => toggleRightPanel("queue")}
               aria-label="Toggle Queue panel"
               className={`p-2 rounded-full transition cursor-pointer ${
-                rightPanelOpen && rightPanelTab === "queue"
+                (rightPanelOpen || rightDrawerOpen) && rightPanelTab === "queue"
                   ? "text-violet-400 bg-violet-500/15"
                   : "text-zinc-400 hover:text-white hover:bg-white/[0.08]"
               }`}
@@ -412,7 +484,27 @@ export default function FooterPlayer() {
             </button>
           </Tooltip>
 
-          <VolumeControl />
+          <SleepTimerIcon
+            sleepTimer={sleepTimer}
+            onClick={() => openAudioLab("sleep")}
+          />
+
+          <Tooltip content="Equalizer & Crossfade">
+            <button
+              type="button"
+              onClick={() => openAudioLab("eq")}
+              aria-label="Open Equalizer and Audio Lab"
+              className={`relative p-2 rounded-full transition cursor-pointer ${
+                eqEnabled || crossfadeSec > 0
+                  ? "text-violet-400 bg-violet-500/15"
+                  : "text-zinc-400 hover:text-white hover:bg-white/[0.08]"
+              }`}
+            >
+              <SlidersHorizontal size={16} />
+            </button>
+          </Tooltip>
+
+          <VolumeControl compactOnTablet />
 
           {currentSong && (
             <Tooltip content="Fullscreen (F)">
@@ -432,10 +524,10 @@ export default function FooterPlayer() {
       {/* Mobile Mini-Player + Bottom Nav */}
       <div className="md:hidden shrink-0 bg-black safe-bottom">
         {currentSong && (
-          <div className="mx-2 mt-1 mb-1 relative overflow-hidden rounded-lg bg-[#202020] shadow-xl">
+          <div className="mx-1.5 sm:mx-2 mt-1 mb-1 relative overflow-hidden rounded-lg bg-[#202020] shadow-xl">
             <div
               onClick={() => setFullScreen(true)}
-              className="flex items-center gap-3 p-2 pr-2.5 cursor-pointer"
+              className="flex items-center gap-2.5 sm:gap-3 p-2 pr-2.5 cursor-pointer"
             >
               <SmartImage
                 src={getImageUrl(currentSong.image, 1)}
@@ -460,7 +552,7 @@ export default function FooterPlayer() {
                   toggleLike(currentSong);
                 }}
                 aria-label={liked ? "Unlike" : "Like"}
-                className={`p-2 ${liked ? "text-violet-400" : "text-zinc-400"}`}
+                className={`p-2 active:scale-95 transition ${liked ? "text-violet-400" : "text-zinc-400"}`}
               >
                 <Heart size={18} fill={liked ? "currentColor" : "none"} />
               </button>
@@ -471,9 +563,11 @@ export default function FooterPlayer() {
                   togglePlayPause();
                 }}
                 aria-label={isPlaying ? "Pause" : "Play"}
-                className="w-9 h-9 rounded-full bg-white text-black flex items-center justify-center shrink-0"
+                className="w-9 h-9 rounded-full bg-white text-black flex items-center justify-center shrink-0 active:scale-95 transition"
               >
-                {isPlaying ? (
+                {isBuffering ? (
+                  <Loader2 size={16} className="animate-spin" />
+                ) : isPlaying ? (
                   <Pause size={16} fill="currentColor" />
                 ) : (
                   <Play size={16} fill="currentColor" className="translate-x-[1px]" />
@@ -490,7 +584,7 @@ export default function FooterPlayer() {
           </div>
         )}
 
-        <nav className="flex items-center h-14 px-2">
+        <nav className="flex items-center h-14 px-1">
           {[
             { to: "/", label: "Home", icon: Home },
             { to: "/search", label: "Search", icon: Search },
@@ -503,7 +597,7 @@ export default function FooterPlayer() {
                 key={to}
                 type="button"
                 onClick={() => navigate(to)}
-                className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-1 transition ${
+                className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 active:scale-95 transition ${
                   active ? "text-violet-400" : "text-zinc-500"
                 }`}
               >

@@ -1,7 +1,8 @@
-import { Heart, Play, Pause, ListPlus } from "lucide-react";
+import { Heart, Play, Pause, ListPlus, FolderPlus } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import api from "@/api/api";
 import { useSearch } from "@/context/SearchContext";
+import { useUserPlaylists } from "@/context/UserPlaylistsContext";
 import SmartImage from "./SmartImage";
 import Equalizer from "./Equalizer";
 import Tooltip from "./Tooltip";
@@ -28,6 +29,7 @@ export default function TrackRow({
 }) {
   const navigate = useNavigate();
   const { setQuery } = useSearch();
+  const playlistsCtx = useUserPlaylists();
   const id = getSongId(song);
   const title = getSongTitle(song);
   const image = getImageUrl(song.image, 1);
@@ -88,7 +90,7 @@ export default function TrackRow({
           onPlay();
         }
       }}
-      className={`cv-auto relative group flex items-center gap-3.5 px-3 py-2 rounded-md transition-all duration-150 cursor-pointer ${
+      className={`cv-auto relative group flex items-center gap-2.5 sm:gap-3.5 px-2 sm:px-3 py-2 rounded-md transition-all duration-150 cursor-pointer ${
         isCurrent
           ? "bg-white/[0.12]"
           : "hover:bg-white/[0.08]"
@@ -124,7 +126,7 @@ export default function TrackRow({
       )}
 
       {/* Artwork */}
-      <div className="relative w-10 h-10 rounded overflow-hidden shrink-0 bg-[#242424]">
+      <div className="relative w-11 h-11 rounded overflow-hidden shrink-0 bg-[#242424]">
         <SmartImage src={image} alt={title} className="w-full h-full object-cover" />
         {typeof index !== "number" && (
           <div
@@ -153,14 +155,14 @@ export default function TrackRow({
             e.stopPropagation();
             if (id) navigate(`/song/${id}`);
           }}
-          className={`text-sm font-semibold truncate block max-w-full hover:underline cursor-pointer text-left ${
-            isCurrent ? "text-violet-300" : "text-zinc-100"
+          className={`text-[15px] sm:text-[15.5px] font-medium sm:font-semibold leading-[1.25] tracking-[-0.01em] truncate block max-w-full hover:underline cursor-pointer text-left ${
+            isCurrent ? "text-violet-300" : "text-white"
           }`}
         >
           {title}
         </button>
 
-        <p className="text-xs text-[#b3b3b3] truncate mt-0.5 font-medium">
+        <p className="text-[13px] sm:text-[13.5px] text-[#b3b3b3] leading-[1.25] truncate mt-0.5 font-normal">
           {artists.length > 0 ? (
             artists.map((a, i) => (
               <span key={a?.id || `${a?.name}-${i}`}>
@@ -188,7 +190,7 @@ export default function TrackRow({
             e.stopPropagation();
             if (song.album?.id) navigate(`/album/${song.album.id}`);
           }}
-          className="hidden md:block w-44 text-xs text-zinc-400 hover:text-white hover:underline truncate text-left cursor-pointer"
+          className="hidden lg:block w-44 xl:w-56 2xl:w-64 text-[13px] text-[#b3b3b3] hover:text-white hover:underline truncate text-left cursor-pointer"
         >
           {song.album.name}
         </button>
@@ -196,6 +198,22 @@ export default function TrackRow({
 
       {/* Actions */}
       <div className="flex items-center gap-1 shrink-0">
+        {playlistsCtx?.openAddToPlaylistModal && (
+          <Tooltip content="Add to Playlist">
+            <button
+              type="button"
+              aria-label={`Add ${title} to playlist`}
+              onClick={(e) => {
+                e.stopPropagation();
+                playlistsCtx.openAddToPlaylistModal(song);
+              }}
+              className="touch-visible p-2 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 opacity-0 group-hover:opacity-100 focus:opacity-100 transition cursor-pointer"
+            >
+              <FolderPlus size={16} />
+            </button>
+          </Tooltip>
+        )}
+
         {onAddToQueue && (
           <Tooltip content="Add to Queue">
             <button
@@ -224,7 +242,7 @@ export default function TrackRow({
               className={`p-2 rounded-full transition cursor-pointer btn-press ${
                 isLiked
                   ? "text-violet-400 opacity-100 heart-pop"
-                  : "text-zinc-400 hover:text-white opacity-0 group-hover:opacity-100 focus:opacity-100"
+                  : "touch-visible text-zinc-400 hover:text-white opacity-0 group-hover:opacity-100 focus:opacity-100"
               }`}
             >
               <Heart
@@ -237,7 +255,7 @@ export default function TrackRow({
         )}
 
         {duration && (
-          <span className="text-xs text-zinc-500 tabular-nums w-10 text-right hidden sm:inline">
+          <span className="text-[13px] text-[#b3b3b3] tabular-nums w-11 text-right hidden sm:inline">
             {duration}
           </span>
         )}

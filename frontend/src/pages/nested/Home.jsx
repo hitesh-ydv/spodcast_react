@@ -376,7 +376,7 @@ export default function Home() {
   const renderGridShelf = (title, list, fallbackType, round = false) => {
     if (!list?.length) return null;
     return (
-      <section className="px-5 md:px-6 fade-up-soft">
+      <section className="px-3.5 sm:px-5 md:px-6 2xl:px-8 fade-up-soft">
         <div className="flex items-center gap-3 mb-4">
           <button
             type="button"
@@ -386,12 +386,12 @@ export default function Home() {
           >
             <ChevronLeft size={16} />
           </button>
-          <h2 className="text-2xl font-bold tracking-tight text-white">
+          <h2 className="text-xl sm:text-2xl 2xl:text-3xl font-bold tracking-tight text-white">
             {title}
           </h2>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[1920px]:grid-cols-7 min-[2300px]:grid-cols-8 gap-2 sm:gap-2.5 lg:gap-3">
           {list.map((item) => {
             const playback = getCardPlaybackProps(item, fallbackType);
             return (
@@ -439,7 +439,7 @@ export default function Home() {
       <div className="relative z-10">
       {/* Sticky Spotify Filter Chips — transparent at top, solid matte on scroll */}
       <div
-        className={`sticky top-0 z-20 flex items-center gap-2 px-5 md:px-6 pt-4 pb-3 rounded-t-[8px] transition-all duration-300 ${
+        className={`sticky top-0 z-20 flex items-center gap-1.5 sm:gap-2 overflow-x-auto scrollbar-hide px-3.5 sm:px-5 md:px-6 2xl:px-8 pt-3 sm:pt-4 pb-2.5 sm:pb-3 rounded-t-[8px] transition-all duration-300 ${
           headerScrolled
             ? "bg-[#121212]/95 backdrop-blur-md shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
             : "bg-transparent"
@@ -508,10 +508,10 @@ export default function Home() {
           {/* Iconic Spotify 2×4 Quick-Access Grid */}
           {quickPicks.length > 0 && (
             <section
-              className="px-5 md:px-6 fade-up-soft"
+              className="px-3.5 sm:px-5 md:px-6 2xl:px-8 fade-up-soft"
               onMouseLeave={() => setHoveredColorImg(null)}
             >
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-1.5 sm:gap-2 2xl:gap-2.5">
                 {quickPicks.map((item) => {
                   const isSong = item.type === "song";
                   const isPlayable =
@@ -535,22 +535,22 @@ export default function Home() {
                           setHoveredColorImg(item.image);
                         }
                       }}
-                      className="group relative flex items-center gap-3 pr-2.5 h-14 rounded-[4px] bg-white/[0.08] hover:bg-white/[0.18] overflow-hidden cursor-pointer transition-colors duration-200"
+                      className="group relative flex items-center gap-2 sm:gap-3 pr-2 sm:pr-2.5 h-12 sm:h-14 2xl:h-16 rounded-[4px] bg-white/[0.08] hover:bg-white/[0.18] overflow-hidden cursor-pointer transition-colors duration-200"
                     >
                       {item.isLikedTile ? (
                         <LikedCover
-                          className="w-14 h-14 rounded-none shadow-[4px_0_16px_rgba(0,0,0,0.4)]"
-                          iconSize={20}
+                          className="w-12 h-12 sm:w-14 sm:h-14 2xl:w-16 2xl:h-16 rounded-none shadow-[4px_0_16px_rgba(0,0,0,0.4)] shrink-0"
+                          iconSize={18}
                         />
                       ) : (
                         <SmartImage
                           src={item.image}
                           alt={item.title}
-                          className="w-14 h-14 object-cover shrink-0 shadow-[4px_0_16px_rgba(0,0,0,0.4)]"
+                          className="w-12 h-12 sm:w-14 sm:h-14 2xl:w-16 2xl:h-16 object-cover shrink-0 shadow-[4px_0_16px_rgba(0,0,0,0.4)]"
                         />
                       )}
 
-                      <div className="min-w-0 flex-1 flex items-center gap-1.5">
+                      <div className="min-w-0 flex-1 flex items-center gap-1 sm:gap-1.5">
                         {item.isPinned && (
                           <Pin
                             size={11}
@@ -559,7 +559,7 @@ export default function Home() {
                           />
                         )}
                         <span
-                          className={`text-[13px] md:text-sm font-bold truncate ${
+                          className={`text-[12px] sm:text-[13px] md:text-sm font-bold line-clamp-2 sm:truncate leading-tight ${
                             isCurrent ? "text-violet-300" : "text-white"
                           }`}
                         >
@@ -589,7 +589,7 @@ export default function Home() {
                               });
                             }
                           }}
-                          className={`w-10 h-10 rounded-full studio-gradient-btn btn-press text-white flex items-center justify-center shrink-0 transition-all duration-200 cursor-pointer disabled:cursor-wait ${
+                          className={`hidden sm:flex w-9 h-9 md:w-10 md:h-10 rounded-full studio-gradient-btn btn-press text-white items-center justify-center shrink-0 transition-all duration-200 cursor-pointer disabled:cursor-wait ${
                             (isCurrent && isPlaying) || isLoadingItem
                               ? "opacity-100 scale-100"
                               : "opacity-0 group-hover:opacity-100 scale-95 group-hover:scale-100"
@@ -709,7 +709,6 @@ export default function Home() {
                             image={item.image}
                             item={item}
                             round={itemType === "artist"}
-                            widthClass="w-[162px] sm:w-[176px]"
                             isCurrent={playback.isCurrent}
                             isPlaying={isPlaying}
                             isLoading={playback.isLoading}

@@ -53,9 +53,9 @@ export default function DownloadModal({ open, onClose, song, onDownload }) {
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
             transition={{ duration: 0.2 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md overflow-hidden rounded-xl border border-white/10 bg-[#181818] shadow-2xl"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto studio-scroll rounded-xl border border-white/10 bg-[#181818] shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-white/[0.08] px-6 py-4">
+            <div className="flex items-center justify-between border-b border-white/[0.08] px-4 sm:px-6 py-4">
               <h2 className="text-base font-bold text-white">Download Track</h2>
               <button
                 type="button"
@@ -67,7 +67,7 @@ export default function DownloadModal({ open, onClose, song, onDownload }) {
               </button>
             </div>
 
-            <div className="flex items-center gap-4 px-6 py-5">
+            <div className="flex items-center gap-3.5 sm:gap-4 px-4 sm:px-6 py-4 sm:py-5">
               <img
                 src={getImageUrl(song.image, 2)}
                 alt={song.name}
@@ -83,7 +83,7 @@ export default function DownloadModal({ open, onClose, song, onDownload }) {
               </div>
             </div>
 
-            <div className="px-6 space-y-5">
+            <div className="px-4 sm:px-6 space-y-5">
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-zinc-300">
                   File Name
@@ -133,7 +133,7 @@ export default function DownloadModal({ open, onClose, song, onDownload }) {
               </label>
             </div>
 
-            <div className="mt-6 flex justify-end gap-2.5 border-t border-white/[0.08] px-6 py-4">
+            <div className="mt-6 flex justify-end gap-2.5 border-t border-white/[0.08] px-4 sm:px-6 py-4">
               <button
                 type="button"
                 onClick={onClose}

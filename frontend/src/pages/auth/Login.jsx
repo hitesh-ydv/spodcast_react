@@ -4,6 +4,7 @@ import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useLibrary } from "@/context/LibraryContext";
+import { useUserPlaylists } from "@/context/UserPlaylistsContext";
 import { useRecent } from "@/context/RecentContext";
 import { useQuickPicks } from "@/context/QuickPicksContext";
 import { useSettings } from "@/context/SettingsContext";
@@ -22,6 +23,7 @@ const TAGLINES = [
 export default function Login() {
   const navigate = useNavigate();
   const { clearLibraryData, fetchLikedSongs, fetchLibrary } = useLibrary();
+  const { clearPlaylistsData, fetchPlaylists } = useUserPlaylists();
   const { clearRecentPlayed, fetchRecent } = useRecent();
   const { clearQuickPicksData, fetchQuickPicks } = useQuickPicks();
   const { clearUserData, bootstrapUserData } = useSettings();
@@ -47,6 +49,7 @@ export default function Login() {
       localStorage.removeItem("user");
 
       clearLibraryData();
+      clearPlaylistsData();
       clearRecentPlayed();
       clearQuickPicksData();
       clearUserData();
@@ -54,6 +57,7 @@ export default function Login() {
       await Promise.all([
         fetchLikedSongs(),
         fetchLibrary(),
+        fetchPlaylists(),
         fetchRecent(),
         fetchQuickPicks(),
         bootstrapUserData(),
@@ -66,7 +70,7 @@ export default function Login() {
   };
 
   return (
-    <div className="relative min-h-dvh overflow-hidden bg-black flex items-center justify-center p-4">
+    <div className="relative min-h-dvh overflow-hidden bg-black flex items-center justify-center pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
       {/* GPU-composited ambient aurora orbs (0 JS per frame) */}
       <div className="pointer-events-none absolute -top-24 -left-24 w-[460px] h-[460px] rounded-full bg-violet-600/25 blur-[140px] aurora-1" />
       <div className="pointer-events-none absolute -bottom-24 -right-24 w-[460px] h-[460px] rounded-full bg-indigo-600/25 blur-[140px] aurora-2" />
@@ -85,11 +89,11 @@ export default function Login() {
         transition={{ duration: 0.45, ease: "easeOut" }}
         className="relative w-full max-w-md z-10"
       >
-        <div className="relative overflow-hidden rounded-xl border border-white/10 bg-[#121212] p-9 sm:p-10 shadow-[0_24px_80px_rgba(0,0,0,0.7)] text-center">
+        <div className="relative overflow-hidden rounded-xl border border-white/10 bg-[#121212] p-6 sm:p-9 md:p-10 shadow-[0_24px_80px_rgba(0,0,0,0.7)] text-center">
           <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-violet-400/50 to-transparent" />
 
           {/* Spinning Vinyl + Brand Emblem */}
-          <div className="relative w-24 h-24 mx-auto mb-6">
+          <div className="relative w-20 h-20 sm:w-24 sm:h-24 mx-auto mb-5 sm:mb-6">
             <div className="spin-vinyl w-full h-full rounded-full bg-[#09090d] border border-white/10 shadow-xl flex items-center justify-center">
               <div className="w-[74%] h-[74%] rounded-full border border-white/[0.06] flex items-center justify-center">
                 <div className="w-[58%] h-[58%] rounded-full border border-white/[0.08] flex items-center justify-center">

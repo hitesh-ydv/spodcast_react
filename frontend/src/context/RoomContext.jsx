@@ -32,8 +32,14 @@ function getWebSocketUrl(roomId, user) {
 }
 
 export const RoomProvider = ({ children }) => {
-  const { playSong, audioRef, registerSyncHandler, currentSong, isPlaying } =
-    useAudio();
+  const {
+    playSong,
+    audioRef,
+    registerSyncHandler,
+    setRoomActive,
+    currentSong,
+    isPlaying,
+  } = useAudio();
   const { data: currentUser } = useCurrentUser();
 
   const [room, setRoom] = useState(null);
@@ -255,6 +261,11 @@ export const RoomProvider = ({ children }) => {
     },
     [currentUser, playSong, audioRef]
   );
+
+  // Tell AudioContext when a Listen Together room is live so crossfade pauses cleanly
+  useEffect(() => {
+    setRoomActive?.(Boolean(room?.isConnected));
+  }, [room?.isConnected, setRoomActive]);
 
   // Sync local audio actions to room
   useEffect(() => {

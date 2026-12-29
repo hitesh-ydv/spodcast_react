@@ -11,9 +11,12 @@ import {
   Play,
   Pause,
   Loader2,
+  Plus,
+  Pencil,
 } from "lucide-react";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import { useLibrary } from "@/context/LibraryContext";
+import { useUserPlaylists } from "@/context/UserPlaylistsContext";
 import { useAudio } from "@/context/AudioContext";
 import { useCollectionPlayer } from "@/hooks/useCollectionPlayer";
 import {
@@ -24,9 +27,11 @@ import {
 } from "@/components/ui/context-menu";
 import SmartImage from "./SmartImage";
 import LikedCover from "./LikedCover";
+import PlaylistMosaicCover from "./PlaylistMosaicCover";
 import Equalizer from "./Equalizer";
 import Tooltip from "./Tooltip";
 import StudioLoader from "./StudioLoader";
+import ConfirmModal from "./ConfirmModal";
 import { getImageUrl, getSongId } from "@/utils/media";
 
 const FILTERS = [
@@ -38,8 +43,22 @@ const FILTERS = [
 export default function LeftSidebar() {
   const { likedSongs, loadingLikes, library, loadingLibrary, toggleLibrary } =
     useLibrary();
-  const { isPlaying, playSong, currentSong, setPlaylistSongs, togglePlayPause } =
-    useAudio();
+  const {
+    playlists: customPlaylists,
+    fetchPlaylistDetail,
+    openCreatePlaylistModal,
+    openEditPlaylistModal,
+    deletePlaylist,
+  } = useUserPlaylists();
+  const {
+    isPlaying,
+    playSong,
+    currentSong,
+    setPlaylistSongs,
+    togglePlayPause,
+    activeCollectionKey,
+    setActiveCollectionKey,
+  } = useAudio();
   const { playCollection, isCollectionCurrent, isCollectionLoading } =
     useCollectionPlayer();
   const navigate = useNavigate();
@@ -53,6 +72,8 @@ export default function LeftSidebar() {
   const [search, setSearch] = useState("");
   const [showSearch, setShowSearch] = useState(false);
   const [sort, setSort] = useState("recent");
+  const [loadingCustomId, setLoadingCustomId] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   useEffect(() => {
     const handleResize = () => setIsCompactViewport(window.innerWidth < 1100);
@@ -84,6 +105,42 @@ export default function LeftSidebar() {
     return list;
   }, [library, filter, search, sort]);
 
+  const visibleCustomPlaylists = useMemo(() => {
+    if (filter && filter !== "playlists") return [];
+    let list = [...customPlaylists];
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      list = list.filter((p) => (p.name || "").toLowerCase().includes(q));
+    }
+    if (sort === "az") {
+      list.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+    }
+    return list;
+  }, [customPlaylists, filter, search, sort]);
+
+  const handlePlayCustomPlaylist = async (pl) => {
+    const key = `my-playlist:${pl.id}`;
+    if (activeCollectionKey === key) {
+      togglePlayPause();
+      return;
+    }
+    setLoadingCustomId(pl.id);
+    try {
+      const detail = await fetchPlaylistDetail(pl.id);
+      if (detail?.songs?.length) {
+        setPlaylistSongs(detail.songs);
+        setActiveCollectionKey(key);
+        playSong(getSongId(detail.songs[0]), detail.songs, true);
+      } else {
+        navigate(`/my-playlist/${pl.id}`);
+      }
+    } catch {
+      navigate(`/my-playlist/${pl.id}`);
+    } finally {
+      setLoadingCustomId((curr) => (curr === pl.id ? null : curr));
+    }
+  };
+
   const isCurrentInLiked = likedSongs.some(
     (s) => getSongId(s) === getSongId(currentSong)
   );
@@ -92,7 +149,9 @@ export default function LeftSidebar() {
   return (
     <aside
       className={`studio-panel flex flex-col h-full shrink-0 transition-[width] duration-250 ease-out overflow-hidden ${
-        finalCollapsed ? "w-[74px]" : "w-[280px] xl:w-[320px]"
+        finalCollapsed
+          ? "w-[72px] lg:w-[74px]"
+          : "w-[260px] lg:w-[272px] xl:w-[310px] 2xl:w-[348px] min-[1920px]:w-[384px]"
       }`}
     >
       {/* Clean Spotify Header */}
@@ -112,25 +171,40 @@ export default function LeftSidebar() {
           </button>
         )}
 
-        {!isCompactViewport && (
-          <Tooltip
-            content={collapsed ? "Expand Your Library" : "Collapse Your Library"}
-            placement="bottom"
-          >
-            <button
-              type="button"
-              onClick={() => setCollapsed((c) => !c)}
-              aria-label={collapsed ? "Expand library" : "Collapse library"}
-              className="w-8 h-8 rounded-full flex items-center justify-center text-[#b3b3b3] hover:text-white hover:bg-white/[0.08] transition cursor-pointer btn-press"
+        <div className="flex items-center gap-0.5">
+          {!finalCollapsed && (
+            <Tooltip content="Create playlist" placement="bottom">
+              <button
+                type="button"
+                onClick={() => openCreatePlaylistModal()}
+                aria-label="Create playlist"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-[#b3b3b3] hover:text-white hover:bg-white/[0.08] transition cursor-pointer btn-press"
+              >
+                <Plus size={19} />
+              </button>
+            </Tooltip>
+          )}
+
+          {!isCompactViewport && (
+            <Tooltip
+              content={collapsed ? "Expand Your Library" : "Collapse Your Library"}
+              placement="bottom"
             >
-              {finalCollapsed ? (
-                <PanelLeftOpen size={18} />
-              ) : (
-                <PanelLeftClose size={18} />
-              )}
-            </button>
-          </Tooltip>
-        )}
+              <button
+                type="button"
+                onClick={() => setCollapsed((c) => !c)}
+                aria-label={collapsed ? "Expand library" : "Collapse library"}
+                className="w-8 h-8 rounded-full flex items-center justify-center text-[#b3b3b3] hover:text-white hover:bg-white/[0.08] transition cursor-pointer btn-press"
+              >
+                {finalCollapsed ? (
+                  <PanelLeftOpen size={18} />
+                ) : (
+                  <PanelLeftClose size={18} />
+                )}
+              </button>
+            </Tooltip>
+          )}
+        </div>
       </div>
 
       {/* Filter Chips + Collapsible Search/Sort Row (exact Spotify Your Library) */}
@@ -298,13 +372,13 @@ export default function LeftSidebar() {
             {!finalCollapsed && (
               <div className="min-w-0 flex-1">
                 <p
-                  className={`text-sm font-medium truncate ${
+                  className={`text-[15px] font-medium leading-[1.25] truncate ${
                     isCurrentInLiked ? "text-violet-300" : "text-white"
                   }`}
                 >
                   Liked Songs
                 </p>
-                <p className="text-xs text-[#b3b3b3] truncate tabular-nums">
+                <p className="text-[13px] text-[#b3b3b3] leading-[1.25] mt-0.5 truncate tabular-nums">
                   Playlist • {likedSongs.length}{" "}
                   {likedSongs.length === 1 ? "song" : "songs"}
                 </p>
@@ -316,6 +390,119 @@ export default function LeftSidebar() {
             )}
           </div>
         )}
+
+        {/* Compact create button when collapsed */}
+        {finalCollapsed && (
+          <Tooltip content="Create playlist" placement="right">
+            <button
+              type="button"
+              onClick={() => openCreatePlaylistModal()}
+              aria-label="Create playlist"
+              className="w-full flex items-center justify-center p-2 rounded-md text-[#b3b3b3] hover:text-white hover:bg-white/[0.06] transition cursor-pointer"
+            >
+              <span className="w-12 h-12 rounded-[4px] bg-white/[0.06] flex items-center justify-center">
+                <Plus size={20} />
+              </span>
+            </button>
+          </Tooltip>
+        )}
+
+        {/* Custom User Playlists */}
+        {visibleCustomPlaylists.map((pl) => {
+          const route = `/my-playlist/${pl.id}`;
+          const active = location.pathname === route;
+          const isCurrent = activeCollectionKey === `my-playlist:${pl.id}`;
+          const isLoadingItem = loadingCustomId === pl.id;
+          const isActivePlaying = isCurrent && isPlaying;
+
+          return (
+            <ContextMenu key={`custom-${pl.id}`}>
+              <ContextMenuTrigger asChild>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => navigate(route)}
+                  onKeyDown={(e) => e.key === "Enter" && navigate(route)}
+                  className={`group w-full flex items-center ${
+                    finalCollapsed ? "justify-center" : "gap-3"
+                  } p-2 rounded-md transition-colors cursor-pointer text-left ${
+                    active ? "bg-white/[0.1]" : "hover:bg-white/[0.06]"
+                  }`}
+                >
+                  <div className="relative w-12 h-12 shrink-0">
+                    <PlaylistMosaicCover
+                      images={pl.coverImages}
+                      title={pl.name}
+                      className="w-12 h-12 rounded-[4px]"
+                      iconSize={18}
+                    />
+                    {!finalCollapsed && pl.songCount > 0 && (
+                      <button
+                        type="button"
+                        disabled={isLoadingItem}
+                        aria-label={isActivePlaying ? `Pause ${pl.name}` : `Play ${pl.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handlePlayCustomPlaylist(pl);
+                        }}
+                        className={`absolute inset-0 rounded-[4px] bg-black/55 flex items-center justify-center text-white transition-opacity cursor-pointer disabled:cursor-wait ${
+                          isActivePlaying || isLoadingItem
+                            ? "opacity-100"
+                            : "opacity-0 group-hover:opacity-100"
+                        }`}
+                      >
+                        {isLoadingItem ? (
+                          <Loader2 size={16} className="animate-spin" />
+                        ) : isActivePlaying ? (
+                          <Pause size={17} fill="currentColor" />
+                        ) : (
+                          <Play size={17} fill="currentColor" className="translate-x-[1px]" />
+                        )}
+                      </button>
+                    )}
+                  </div>
+
+                  {!finalCollapsed && (
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className={`text-[15px] font-medium leading-[1.25] truncate ${
+                          isCurrent ? "text-violet-300" : "text-white"
+                        }`}
+                      >
+                        {pl.name}
+                      </p>
+                      <p className="text-[13px] text-[#b3b3b3] leading-[1.25] mt-0.5 truncate tabular-nums">
+                        Playlist • {pl.songCount || 0}{" "}
+                        {(pl.songCount || 0) === 1 ? "song" : "songs"}
+                      </p>
+                    </div>
+                  )}
+
+                  {!finalCollapsed && isCurrent && (
+                    <Equalizer playing={isPlaying} className="mr-1 shrink-0" />
+                  )}
+                </div>
+              </ContextMenuTrigger>
+
+              <ContextMenuContent className="w-48 bg-[#282828] border border-white/10 text-zinc-100 p-1 rounded-md shadow-2xl">
+                <ContextMenuItem
+                  onClick={() => openEditPlaylistModal(pl)}
+                  className="flex items-center gap-2 focus:bg-white/10 rounded px-2.5 py-2 text-xs font-semibold cursor-pointer"
+                >
+                  <Pencil size={14} />
+                  Edit details
+                </ContextMenuItem>
+                <ContextMenuItem
+                  onClick={() => setDeleteTarget(pl)}
+                  className="flex items-center gap-2 text-red-400 focus:bg-red-500/15 focus:text-red-300 rounded px-2.5 py-2 text-xs font-semibold cursor-pointer"
+                >
+                  <Trash2 size={14} />
+                  Delete playlist
+                </ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
+          );
+        })}
 
         {/* Saved Items */}
         {loadingLibrary ? (
@@ -404,13 +591,13 @@ export default function LeftSidebar() {
                     {!finalCollapsed && (
                       <div className="min-w-0 flex-1">
                         <p
-                          className={`text-sm font-medium truncate ${
+                          className={`text-[15px] font-medium leading-[1.25] truncate ${
                             isCurrent ? "text-violet-300" : "text-white"
                           }`}
                         >
                           {item.title}
                         </p>
-                        <p className="text-xs text-[#b3b3b3] capitalize truncate">
+                        <p className="text-[13px] text-[#b3b3b3] leading-[1.25] mt-0.5 capitalize truncate">
                           {itemType}
                         </p>
                       </div>
@@ -435,7 +622,7 @@ export default function LeftSidebar() {
             );
           })
         ) : (
-          !finalCollapsed && (
+          !finalCollapsed && visibleCustomPlaylists.length === 0 && (
             <div className="mt-4 mx-1 p-4 rounded-lg bg-[#1f1f1f] text-center">
               <p className="text-xs font-bold text-white">
                 {search || filter ? "No matches found" : "Build your library"}
@@ -449,6 +636,25 @@ export default function LeftSidebar() {
           )
         )}
       </div>
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title={`Delete "${deleteTarget?.name || "playlist"}"?`}
+        description="This permanently removes this custom playlist and its saved order."
+        confirmText="Delete playlist"
+        cancelText="Cancel"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          if (target) {
+            const ok = await deletePlaylist(target.id);
+            if (ok && location.pathname === `/my-playlist/${target.id}`) {
+              navigate("/library", { replace: true });
+            }
+          }
+        }}
+      />
     </aside>
   );
 }

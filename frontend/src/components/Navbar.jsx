@@ -13,14 +13,17 @@ import {
   Settings,
   Compass,
   Share2,
+  Download,
 } from "lucide-react";
 import { useSearch } from "@/context/SearchContext";
 import { useLibrary } from "@/context/LibraryContext";
+import { useUserPlaylists } from "@/context/UserPlaylistsContext";
 import { useRecent } from "@/context/RecentContext";
 import { useQuickPicks } from "@/context/QuickPicksContext";
 import { useRoom } from "@/context/RoomContext";
 import { useSettings } from "@/context/SettingsContext";
 import { useCurrentUser } from "@/hooks/service";
+import { usePWAInstall } from "@/hooks/usePWAInstall";
 import { broadcastLogout } from "@/utils/logoutChannel";
 import { copyToClipboard } from "@/utils/clipboard";
 import { notify } from "@/utils/toast";
@@ -37,11 +40,13 @@ export default function Navbar() {
 
   const { query, setQuery } = useSearch();
   const { clearLibraryData } = useLibrary();
+  const { clearPlaylistsData } = useUserPlaylists();
   const { clearRecentPlayed } = useRecent();
   const { clearQuickPicksData } = useQuickPicks();
   const { room } = useRoom();
   const { isSettingsOpen, openSettings, closeSettings, clearUserData } = useSettings();
   const { data: user } = useCurrentUser();
+  const { canInstall, isIOS, promptInstall } = usePWAInstall();
 
   const [isRoomModalOpen, setIsRoomModalOpen] = useState(false);
   const isHomePage = location.pathname === "/";
@@ -82,10 +87,27 @@ export default function Navbar() {
     else notify.error("Couldn't copy link", { id: "share" });
   };
 
+  const handleInstallApp = async () => {
+    if (canInstall) {
+      const outcome = await promptInstall();
+      if (outcome === "accepted") {
+        notify.success("Spodcast installed!", { id: "pwa-install" });
+      }
+      return;
+    }
+    if (isIOS) {
+      notify.info("Tap Share → Add to Home Screen to install Spodcast", {
+        id: "pwa-install",
+        duration: 5000,
+      });
+    }
+  };
+
   const handleLogout = () => {
     localStorage.removeItem("token");
     localStorage.removeItem("user");
     clearLibraryData();
+    clearPlaylistsData();
     clearRecentPlayed();
     clearQuickPicksData();
     clearUserData();
@@ -94,9 +116,9 @@ export default function Navbar() {
   };
 
   return (
-    <header className="w-full h-16 px-3 md:px-4 flex items-center justify-between gap-3 shrink-0 bg-black select-none">
+    <header className="w-full min-h-14 sm:min-h-16 2xl:min-h-[72px] px-2.5 sm:px-3 md:px-4 2xl:px-6 flex items-center justify-between gap-2 sm:gap-3 shrink-0 bg-black select-none">
       {/* Left: Brand */}
-      <div className="flex items-center gap-3 shrink-0 md:w-52">
+      <div className="flex items-center gap-3 shrink-0 md:w-auto lg:w-52 xl:w-64 2xl:w-72">
         <button
           type="button"
           onClick={handleGoHome}
@@ -107,19 +129,19 @@ export default function Navbar() {
             <BrandMark size={34} showText />
           </span>
           <span className="inline-flex sm:hidden">
-            <BrandMark size={32} />
+            <BrandMark size={30} />
           </span>
         </button>
       </div>
 
-      {/* Center: Iconic Spotify Home Circle + 48px Pill Search with Browse */}
-      <div className="flex items-center justify-center gap-2 flex-1 max-w-[540px] min-w-0">
+      {/* Center: Iconic Spotify Home Circle + Responsive Pill Search with Browse */}
+      <div className="flex items-center justify-center gap-2 flex-1 max-w-[540px] xl:max-w-[640px] 2xl:max-w-[760px] min-[1920px]:max-w-[840px] min-w-0">
         <Tooltip content="Home" placement="bottom">
           <button
             type="button"
             onClick={handleGoHome}
             aria-label="Home"
-            className={`hidden md:flex w-12 h-12 rounded-full items-center justify-center shrink-0 transition cursor-pointer btn-press ${
+            className={`hidden md:flex w-11 h-11 lg:w-12 lg:h-12 rounded-full items-center justify-center shrink-0 transition cursor-pointer btn-press ${
               isHomePage
                 ? "bg-[#1f1f1f] text-white"
                 : "bg-[#1f1f1f] text-[#b3b3b3] hover:text-white hover:bg-[#2a2a2a] hover:scale-[1.03]"
@@ -129,8 +151,8 @@ export default function Navbar() {
           </button>
         </Tooltip>
 
-        <div className="flex-1 min-w-0 h-12 flex items-center gap-2.5 pl-4 pr-3 rounded-full bg-[#1f1f1f] hover:bg-[#2a2a2a] focus-within:bg-[#242424] focus-within:ring-2 focus-within:ring-white/85 transition-all duration-150">
-          <Search size={20} className="text-[#b3b3b3] shrink-0" />
+        <div className="flex-1 min-w-0 h-10 sm:h-12 flex items-center gap-2 sm:gap-2.5 pl-3 sm:pl-4 pr-2 sm:pr-3 rounded-full bg-[#1f1f1f] hover:bg-[#2a2a2a] focus-within:bg-[#242424] focus-within:ring-2 focus-within:ring-white/85 transition-all duration-150">
+          <Search size={18} className="sm:w-5 sm:h-5 text-[#b3b3b3] shrink-0" />
 
           <input
             ref={inputRef}
@@ -142,7 +164,7 @@ export default function Navbar() {
             }}
             placeholder="What do you want to play?"
             aria-label="Search music"
-            className="flex-1 min-w-0 bg-transparent text-[14px] font-medium text-white placeholder:text-[#b3b3b3] outline-none"
+            className="flex-1 min-w-0 bg-transparent text-[13px] sm:text-[14px] font-medium text-white placeholder:text-[#b3b3b3] outline-none"
           />
 
           {query ? (
@@ -184,7 +206,7 @@ export default function Navbar() {
       </div>
 
       {/* Right: Clean Spotify Minimal Actions (Settings lives inside Profile popup) */}
-      <div className="flex items-center justify-end gap-2 shrink-0 md:w-52">
+      <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0 md:w-auto lg:w-52 xl:w-64 2xl:w-72">
         <Tooltip
           content={
             room?.isConnected ? `Live room ${room.code}` : "Listen Together"
@@ -237,9 +259,9 @@ export default function Navbar() {
         <Menu>
           <MenuButton
             aria-label="Account menu"
-            className="cursor-pointer w-11 h-11 rounded-full bg-[#1f1f1f] hover:bg-[#2a2a2a] hover:scale-[1.04] flex items-center justify-center transition shrink-0 btn-press ml-0.5"
+            className="cursor-pointer w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-[#1f1f1f] hover:bg-[#2a2a2a] hover:scale-[1.04] flex items-center justify-center transition shrink-0 btn-press ml-0.5"
           >
-            <span className="w-8 h-8 rounded-full overflow-hidden bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center text-xs font-bold text-white">
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full overflow-hidden bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center text-xs font-bold text-white">
               {user?.avatar ? (
                 <img
                   src={user.avatar}
@@ -312,6 +334,19 @@ export default function Navbar() {
                 <Share2 size={15} className="text-[#b3b3b3]" />
               </button>
             </MenuItem>
+
+            {(canInstall || isIOS) && (
+              <MenuItem>
+                <button
+                  type="button"
+                  onClick={handleInstallApp}
+                  className="flex w-full items-center justify-between rounded-[4px] px-3 py-2.5 text-[13px] font-medium text-violet-300 data-[focus]:bg-violet-500/15 cursor-pointer"
+                >
+                  <span>Install App</span>
+                  <Download size={15} />
+                </button>
+              </MenuItem>
+            )}
 
             <MenuItem>
               <button

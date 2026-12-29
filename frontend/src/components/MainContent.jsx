@@ -9,6 +9,7 @@ const Notifications = lazy(() => import("../pages/nested/Notifications"));
 const Artist = lazy(() => import("../pages/nested/Artist"));
 const Track = lazy(() => import("../pages/nested/Song"));
 const Playlist = lazy(() => import("../pages/nested/Playlist"));
+const UserPlaylist = lazy(() => import("../pages/nested/UserPlaylist"));
 const Album = lazy(() => import("../pages/nested/Album"));
 const LikedSong = lazy(() => import("../pages/nested/LikedSong"));
 const LibraryPage = lazy(() => import("../pages/nested/Library"));
@@ -74,6 +75,7 @@ export default function MainContent() {
             />
             <Route path="/song/:id" element={<Track />} />
             <Route path="/playlist/:id" element={<Playlist />} />
+            <Route path="/my-playlist/:id" element={<UserPlaylist />} />
             <Route path="/album/:id" element={<Album />} />
             <Route path="/liked" element={<LikedSong />} />
             <Route path="/library" element={<LibraryPage />} />

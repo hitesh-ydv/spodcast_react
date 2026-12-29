@@ -8,6 +8,7 @@ import {
   Plus,
   Download,
   ListPlus,
+  FolderPlus,
   Share2,
   MoreHorizontal,
   Copy,
@@ -25,6 +26,7 @@ import DetailBackdrop from "@/components/DetailBackdrop";
 import { useAudio } from "@/context/AudioContext";
 import { useRecent } from "@/context/RecentContext";
 import { useLibrary } from "@/context/LibraryContext";
+import { useUserPlaylists } from "@/context/UserPlaylistsContext";
 import { useQuickPicks } from "@/context/QuickPicksContext";
 import { useSong } from "@/hooks/service";
 import { extractDominantColor, DEFAULT_THEME } from "@/utils/extractColor";
@@ -39,6 +41,7 @@ export default function Song() {
   const navigate = useNavigate();
   const { songQuery, lyricsQuery, recommendationsQuery } = useSong(id);
   const { toggleLike, isLiked } = useLibrary();
+  const { openAddToPlaylistModal } = useUserPlaylists();
   const { recordQuickPick, togglePinQuickPick, isPinned } = useQuickPicks();
   const { saveToRecent } = useRecent();
   const {
@@ -172,22 +175,22 @@ export default function Song() {
   return (
     <DetailBackdrop theme={theme}>
       {/* Hero — matches Album & Playlist proportions */}
-      <div className="flex flex-col sm:flex-row sm:items-end gap-6 p-6 md:p-8 pt-8 md:pt-10">
+      <div className="flex flex-col items-center text-center sm:flex-row sm:items-end sm:text-left gap-5 sm:gap-6 px-4 sm:px-6 md:px-8 2xl:px-10 pt-6 sm:pt-8 md:pt-10 pb-6">
         <SmartImage
           src={imageUrl}
           alt={track.name}
           eager
-          className="w-44 h-44 md:w-52 md:h-52 rounded-2xl object-cover shadow-[0_18px_50px_rgba(0,0,0,0.65)] border border-white/10 shrink-0"
+          className="w-40 h-40 sm:w-44 sm:h-44 md:w-52 md:h-52 xl:w-60 xl:h-60 2xl:w-64 2xl:h-64 rounded-2xl object-cover shadow-[0_18px_50px_rgba(0,0,0,0.65)] border border-white/10 shrink-0"
         />
 
         <div className="min-w-0 space-y-2">
           <span className="inline-block text-xs font-bold uppercase tracking-[0.14em] text-zinc-200/80">
             Song
           </span>
-          <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-white line-clamp-2 leading-tight">
+          <h1 className="text-2xl sm:text-4xl md:text-5xl xl:text-6xl 2xl:text-7xl font-black tracking-tight text-white line-clamp-2 leading-tight">
             {track.name}
           </h1>
-          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-zinc-300 pt-1">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs font-semibold text-zinc-300 pt-1">
             {primaryArtist && (
               <button
                 type="button"
@@ -239,7 +242,7 @@ export default function Song() {
       {/* Seamless tinted content wash */}
       <div className="relative" style={{ background: theme.contentScrim }}>
         {/* Action Bar — identical rhythm to Album & Playlist */}
-        <div className="flex items-center gap-3 px-6 md:px-8 pt-5 pb-5">
+        <div className="flex flex-wrap items-center gap-3 px-4 sm:px-6 md:px-8 2xl:px-10 pt-5 pb-5">
           <button
             type="button"
             onClick={handlePlayAll}
@@ -304,6 +307,16 @@ export default function Song() {
               <MenuItem>
                 <button
                   type="button"
+                  onClick={() => openAddToPlaylistModal(track)}
+                  className="w-full flex items-center gap-2 px-3 py-2 rounded data-[focus]:bg-white/10 cursor-pointer"
+                >
+                  <FolderPlus size={14} />
+                  Add to Playlist
+                </button>
+              </MenuItem>
+              <MenuItem>
+                <button
+                  type="button"
                   onClick={() => {
                     const added = addToQueue(track);
                     if (added) notify.success("Added to queue", { id: "queue" });
@@ -361,7 +374,7 @@ export default function Song() {
 
         {/* Lyrics */}
         {lines.length > 0 && (
-          <section className="px-6 md:px-8 mt-2 max-w-3xl">
+          <section className="px-4 sm:px-6 md:px-8 2xl:px-10 mt-2 max-w-3xl 2xl:max-w-4xl">
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
                 <AlignLeft size={18} className="text-violet-400" />
@@ -400,7 +413,7 @@ export default function Song() {
 
         {/* Artist Credits Row */}
         {artists.length > 0 && (
-          <section className="px-6 md:px-8 mt-8">
+          <section className="px-4 sm:px-6 md:px-8 2xl:px-10 mt-8">
             <div className="flex flex-wrap gap-3">
               {artists.map((artist) => (
                 <button
@@ -430,7 +443,7 @@ export default function Song() {
 
         {/* Recommended Tracks */}
         {recommendedSongs.length > 0 && (
-          <section className="mt-10 px-4 md:px-6 space-y-0.5">
+          <section className="mt-10 px-2 sm:px-4 md:px-6 2xl:px-8 space-y-0.5">
             <h2 className="text-xl font-bold tracking-tight text-white px-2 mb-2">
               Recommended
             </h2>

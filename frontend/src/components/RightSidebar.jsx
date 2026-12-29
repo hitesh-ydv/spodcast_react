@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
+import { useQuery } from "@tanstack/react-query";
 import {
-  Heart,
+  CirclePlus,
+  CheckCircle2,
   X,
   ListMusic,
   Disc3,
@@ -15,15 +17,18 @@ import {
   Pin,
   PinOff,
   ArrowLeft,
+  FolderPlus,
 } from "lucide-react";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
+import api from "@/api/api";
 import { useAudio } from "@/context/AudioContext";
 import { useLibrary } from "@/context/LibraryContext";
 import { useQuickPicks } from "@/context/QuickPicksContext";
 import { useSettings } from "@/context/SettingsContext";
+import { useUserPlaylists } from "@/context/UserPlaylistsContext";
 import SmartImage from "./SmartImage";
 import Equalizer from "./Equalizer";
-import { extractDominantColor } from "@/utils/extractColor";
+import { extractDominantColor, DEFAULT_THEME } from "@/utils/extractColor";
 import {
   formatDuration,
   getArtistList,
@@ -35,9 +40,20 @@ import { copyToClipboard } from "@/utils/clipboard";
 import { notify } from "@/utils/toast";
 
 const DEFAULT_TOP_BG =
-  "linear-gradient(180deg, rgba(64, 64, 64, 0.35) 0%, #121212 340px)";
+  "linear-gradient(180deg, rgba(64, 64, 64, 0.35) 0%, #121212 360px)";
 
-export default function RightSidebar() {
+function getLyricsCardColor(rgb) {
+  const [r, g, b] = Array.isArray(rgb) ? rgb : [90, 48, 22];
+  // Scale down luminance while preserving hue so white lyric text always pops crisply
+  const maxC = Math.max(r, g, b, 1);
+  const scale = maxC > 135 ? 120 / maxC : 0.62;
+  const dr = Math.max(24, Math.min(132, Math.round(r * scale)));
+  const dg = Math.max(20, Math.min(118, Math.round(g * scale)));
+  const db = Math.max(18, Math.min(132, Math.round(b * scale)));
+  return `rgb(${dr}, ${dg}, ${db})`;
+}
+
+export default function RightSidebar({ isDrawer = false, onClose } = {}) {
   const {
     currentSong,
     isPlaying,
@@ -53,12 +69,15 @@ export default function RightSidebar() {
   } = useAudio();
   const { toggleLike, isLiked, toggleArtist, isArtistSaved } = useLibrary();
   const { togglePinQuickPick, isPinned } = useQuickPicks();
+  const { openAddToPlaylistModal } = useUserPlaylists();
   const { settings } = useSettings();
 
   const navigate = useNavigate();
   const videoRef = useRef(null);
   const scrollRef = useRef(null);
   const [scrolled, setScrolled] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
+  const [dominantRgb, setDominantRgb] = useState(DEFAULT_THEME.rgb);
   const [ambientLayer, setAmbientLayer] = useState({
     previous: DEFAULT_TOP_BG,
     current: DEFAULT_TOP_BG,
@@ -66,16 +85,52 @@ export default function RightSidebar() {
     key: 0,
   });
 
+  const songId = currentSong?.id;
   const songImage = getImageUrl(currentSong?.image, 2);
+  const hasCanvasUrl = Boolean(canvasUrl && settings.showCanvas && currentSong);
+  // Only morph into Canvas mode once the first video frame is ready (zero black flash!)
+  const hasCanvas = hasCanvasUrl && videoReady;
+
+  // Reset video readiness whenever track or canvas URL changes
+  useEffect(() => {
+    setVideoReady(false);
+  }, [songId, canvasUrl, settings.showCanvas]);
+
+  // Share the exact React Query cache key ["lyrics", id] with Song.jsx (zero duplicate API calls)
+  const lyricsQuery = useQuery({
+    queryKey: ["lyrics", songId],
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get(`/api/songs/${songId}/lyrics`, { signal });
+      return data?.data?.lyrics || "";
+    },
+    enabled: Boolean(songId && rightPanelTab === "now-playing"),
+    staleTime: 1000 * 60 * 30,
+    retry: 0,
+  });
+
+  const previewLines = useMemo(() => {
+    const raw = lyricsQuery.data || "";
+    if (!raw) return [];
+    return raw
+      .split(/<br\s*\/?>|\n/i)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .slice(0, 3);
+  }, [lyricsQuery.data]);
+
+  const lyricsCardBg = useMemo(
+    () => getLyricsCardColor(dominantRgb),
+    [dominantRgb]
+  );
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
     if (isPlaying) video.play().catch(() => {});
     else video.pause();
-  }, [isPlaying, canvasUrl]);
+  }, [isPlaying, canvasUrl, hasCanvas]);
 
-  // Subtle ambient wash when artwork changes (respects Settings)
+  // Extract dominant color for both ambient top wash and Spotify-style Lyrics preview card
   useEffect(() => {
     const apply = (nextBg) => {
       setAmbientLayer((prev) => {
@@ -89,24 +144,29 @@ export default function RightSidebar() {
       });
     };
 
-    if (!settings.ambientColors || !currentSong) {
+    if (!currentSong) {
+      setDominantRgb(DEFAULT_THEME.rgb);
       apply("linear-gradient(180deg, #121212 0%, #121212 100%)");
       return;
     }
 
     let active = true;
     extractDominantColor(songImage).then((theme) => {
-      if (active) {
+      if (!active) return;
+      setDominantRgb(theme.rgb);
+      if (settings.ambientColors) {
         const [r, g, b] = theme.rgb;
         apply(
-          `linear-gradient(180deg, rgba(${r}, ${g}, ${b}, 0.48) 0px, rgba(${r}, ${g}, ${b}, 0.14) 220px, #121212 380px)`
+          `linear-gradient(180deg, rgba(${r}, ${g}, ${b}, 0.52) 0px, rgba(${r}, ${g}, ${b}, 0.16) 240px, #121212 400px)`
         );
+      } else {
+        apply("linear-gradient(180deg, #121212 0%, #121212 100%)");
       }
     });
     return () => {
       active = false;
     };
-  }, [currentSong?.id, songImage, settings.ambientColors]);
+  }, [songId, songImage, settings.ambientColors]);
 
   useEffect(() => {
     if (ambientLayer.showCurrent) return;
@@ -119,11 +179,11 @@ export default function RightSidebar() {
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const onScroll = () => setScrolled(el.scrollTop > 12);
+    const onScroll = () => setScrolled(el.scrollTop > (hasCanvas ? 120 : 12));
     onScroll();
     el.addEventListener("scroll", onScroll, { passive: true });
     return () => el.removeEventListener("scroll", onScroll);
-  }, [rightPanelTab]);
+  }, [rightPanelTab, hasCanvas, songId]);
 
   const liked = currentSong ? isLiked(currentSong.id) : false;
   const pinned = currentSong ? isPinned("song", currentSong.id) : false;
@@ -141,405 +201,576 @@ export default function RightSidebar() {
       : playlistSongs.filter((s) => getSongId(s) !== getSongId(currentSong));
 
   const headerContextTitle =
-    currentSong?.album?.name || currentSong?.name || "Now Playing";
+    currentSong?.name || currentSong?.album?.name || "Now Playing";
 
   const handleCopySongLink = async () => {
     if (!currentSong?.id) return;
-    const ok = await copyToClipboard(`${window.location.origin}/song/${currentSong.id}`);
+    const ok = await copyToClipboard(
+      `${window.location.origin}/song/${currentSong.id}`
+    );
     if (ok) notify.success("Link copied to clipboard", { id: "share" });
     else notify.error("Couldn't copy link", { id: "share" });
   };
 
-  return (
-    <aside className="studio-panel panel-enter-right relative w-[300px] xl:w-[348px] shrink-0 flex flex-col h-full overflow-hidden bg-[#121212]">
-      {/* Continuous Spotify ambient tint OR subtle Canvas backdrop */}
-      {rightPanelTab === "now-playing" && (
-        <>
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-[420px]"
-            style={{ background: ambientLayer.previous }}
-          />
-          <div
-            key={ambientLayer.key}
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-[420px] transition-opacity duration-700 ease-out"
-            style={{
-              background: ambientLayer.current,
-              opacity: ambientLayer.showCurrent ? 1 : 0,
-            }}
-          />
-        </>
+  const renderTrackInfoRow = () => (
+    <AnimatePresence mode="wait">
+      <motion.div
+        key={currentSong.id}
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -4 }}
+        transition={{ duration: 0.18 }}
+        className="flex items-center justify-between gap-3"
+      >
+        <div className="min-w-0">
+          <button
+            type="button"
+            onClick={() => navigate(`/song/${currentSong.id}`)}
+            className="text-[24px] font-extrabold tracking-tight text-white truncate block max-w-full hover:underline cursor-pointer text-left leading-[1.18]"
+          >
+            {currentSong.name}
+          </button>
+          <p className="text-[14px] text-[#b3b3b3] truncate mt-1 font-medium">
+            {artists.map((a, i) => (
+              <span key={a?.id || `${a?.name}-${i}`}>
+                <button
+                  type="button"
+                  onClick={() => a?.id && navigate(`/artist/${a.id}`)}
+                  className="hover:underline hover:text-white cursor-pointer inline"
+                >
+                  {a?.name}
+                </button>
+                {i < artists.length - 1 && ", "}
+              </span>
+            ))}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => toggleLike(currentSong)}
+          aria-label={liked ? "Remove from Liked Songs" : "Add to Liked Songs"}
+          className={`p-1 rounded-full transition cursor-pointer btn-press shrink-0 ${
+            liked
+              ? "text-violet-400 heart-pop"
+              : "text-[#d4d4d8] hover:text-white hover:scale-105"
+          }`}
+        >
+          {liked ? (
+            <CheckCircle2 size={24} className="fill-violet-500 text-black" />
+          ) : (
+            <CirclePlus size={24} strokeWidth={1.9} />
+          )}
+        </button>
+      </motion.div>
+    </AnimatePresence>
+  );
+
+  const renderLyricsPreviewCard = () => {
+    if (previewLines.length === 0) return null;
+    return (
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => navigate(`/song/${currentSong.id}`)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            navigate(`/song/${currentSong.id}`);
+          }
+        }}
+        style={{ backgroundColor: lyricsCardBg }}
+        className="group relative rounded-[10px] p-4 pb-5 overflow-hidden cursor-pointer transition-[filter] duration-200 hover:brightness-110 shadow-[0_8px_24px_rgba(0,0,0,0.35)]"
+      >
+        <div className="flex items-center justify-between mb-3.5">
+          <span className="text-[15px] font-bold text-white tracking-tight">
+            Lyrics preview
+          </span>
+        </div>
+
+        <div className="space-y-1.5">
+          {previewLines.map((line, i) => (
+            <p
+              key={i}
+              className={`text-[19px] font-extrabold leading-[1.28] tracking-tight line-clamp-2 ${
+                i === 0
+                  ? "text-white"
+                  : i === 1
+                  ? "text-white/95"
+                  : "text-white/45"
+              }`}
+            >
+              {line}
+            </p>
+          ))}
+        </div>
+
+        {/* Soft bottom fade to echo Spotify's peeking lyrics preview */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-8"
+          style={{
+            background: `linear-gradient(180deg, transparent 0%, ${lyricsCardBg} 100%)`,
+          }}
+        />
+      </div>
+    );
+  };
+
+  const renderHeader = (isOverlay = false) => (
+    <div
+      className={`flex items-center justify-between gap-2 px-4 h-14 shrink-0 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        isOverlay
+          ? `absolute inset-x-0 top-0 z-30 ${
+              scrolled
+                ? "bg-[#121212]/95 backdrop-blur-md"
+                : "bg-gradient-to-b from-black/70 via-black/30 to-transparent"
+            }`
+          : `relative z-20 ${
+              scrolled ? "bg-[#121212]/95 backdrop-blur-md" : "bg-transparent"
+            }`
+      }`}
+    >
+      {rightPanelTab === "queue" ? (
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => setRightPanelTab("now-playing")}
+            aria-label="Back to Now Playing"
+            className="w-8 h-8 -ml-1.5 rounded-full flex items-center justify-center text-[#b3b3b3] hover:text-white hover:bg-white/[0.08] transition cursor-pointer btn-press"
+          >
+            <ArrowLeft size={17} />
+          </button>
+          <h2 className="text-[15px] font-bold text-white truncate">Queue</h2>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => {
+            if (currentSong?.album?.id) navigate(`/album/${currentSong.album.id}`);
+            else if (currentSong?.id) navigate(`/song/${currentSong.id}`);
+          }}
+          className="text-[15px] font-bold text-white truncate hover:underline cursor-pointer text-left min-w-0 drop-shadow-[0_1px_6px_rgba(0,0,0,0.65)]"
+        >
+          {headerContextTitle}
+        </button>
       )}
 
-      {/* Classic Spotify Top Header */}
-      <div
-        className={`relative z-20 flex items-center justify-between gap-2 px-4 h-14 shrink-0 transition-colors duration-200 ${
-          scrolled ? "bg-[#121212]/95 backdrop-blur-md" : "bg-transparent"
-        }`}
-      >
-        {rightPanelTab === "queue" ? (
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={() => setRightPanelTab("now-playing")}
-              aria-label="Back to Now Playing"
-              className="w-8 h-8 -ml-1.5 rounded-full flex items-center justify-center text-[#b3b3b3] hover:text-white hover:bg-white/[0.08] transition cursor-pointer btn-press"
+      <div className="flex items-center gap-0.5 shrink-0">
+        {rightPanelTab === "now-playing" && currentSong && (
+          <Menu as="div" className="relative">
+            <MenuButton
+              aria-label="More options"
+              className="w-8 h-8 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 transition cursor-pointer"
             >
-              <ArrowLeft size={17} />
-            </button>
-            <h2 className="text-[15px] font-bold text-white truncate">Queue</h2>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => {
-              if (currentSong?.album?.id) navigate(`/album/${currentSong.album.id}`);
-              else if (currentSong?.id) navigate(`/song/${currentSong.id}`);
-            }}
-            className="text-[15px] font-bold text-white truncate hover:underline cursor-pointer text-left min-w-0"
-          >
-            {headerContextTitle}
-          </button>
+              <MoreHorizontal size={18} />
+            </MenuButton>
+            <MenuItems
+              anchor="bottom end"
+              className="z-[100] mt-1 w-52 rounded-[6px] border border-white/10 bg-[#282828] p-1 text-xs font-medium text-zinc-100 shadow-[0_16px_40px_rgba(0,0,0,0.65)] focus:outline-none"
+            >
+              <MenuItem>
+                <button
+                  type="button"
+                  onClick={() => navigate(`/song/${currentSong.id}`)}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[4px] data-[focus]:bg-white/10 cursor-pointer"
+                >
+                  <ExternalLink size={14} className="text-[#b3b3b3]" />
+                  Go to Song & Lyrics
+                </button>
+              </MenuItem>
+              {currentSong.album?.id && (
+                <MenuItem>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/album/${currentSong.album.id}`)}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[4px] data-[focus]:bg-white/10 cursor-pointer"
+                  >
+                    <Disc3 size={14} className="text-[#b3b3b3]" />
+                    Go to Album
+                  </button>
+                </MenuItem>
+              )}
+              <MenuItem>
+                <button
+                  type="button"
+                  onClick={() => openAddToPlaylistModal(currentSong)}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[4px] data-[focus]:bg-white/10 cursor-pointer"
+                >
+                  <FolderPlus size={14} className="text-[#b3b3b3]" />
+                  Add to Playlist
+                </button>
+              </MenuItem>
+              <MenuItem>
+                <button
+                  type="button"
+                  onClick={() =>
+                    togglePinQuickPick({
+                      id: currentSong.id,
+                      type: "song",
+                      name: currentSong.name,
+                      image: songImage,
+                      artists,
+                    })
+                  }
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[4px] data-[focus]:bg-white/10 cursor-pointer"
+                >
+                  {pinned ? (
+                    <PinOff size={14} className="text-[#b3b3b3]" />
+                  ) : (
+                    <Pin size={14} className="text-[#b3b3b3]" />
+                  )}
+                  {pinned ? "Unpin from Quick Picks" : "Pin to Quick Picks"}
+                </button>
+              </MenuItem>
+              <MenuItem>
+                <button
+                  type="button"
+                  onClick={handleCopySongLink}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[4px] data-[focus]:bg-white/10 cursor-pointer"
+                >
+                  <Share2 size={14} className="text-[#b3b3b3]" />
+                  Copy Link
+                </button>
+              </MenuItem>
+            </MenuItems>
+          </Menu>
         )}
 
-        <div className="flex items-center gap-1 shrink-0">
-          {rightPanelTab === "now-playing" && currentSong && (
-            <Menu as="div" className="relative">
-              <MenuButton
-                aria-label="More options"
-                className="w-8 h-8 rounded-full flex items-center justify-center text-[#b3b3b3] hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
-              >
-                <MoreHorizontal size={18} />
-              </MenuButton>
-              <MenuItems
-                anchor="bottom end"
-                className="z-50 mt-1 w-52 rounded-[6px] border border-white/10 bg-[#282828] p-1 text-xs font-medium text-zinc-100 shadow-[0_16px_40px_rgba(0,0,0,0.65)] focus:outline-none"
-              >
-                <MenuItem>
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/song/${currentSong.id}`)}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[4px] data-[focus]:bg-white/10 cursor-pointer"
-                  >
-                    <ExternalLink size={14} className="text-[#b3b3b3]" />
-                    Go to Song & Lyrics
-                  </button>
-                </MenuItem>
-                {currentSong.album?.id && (
-                  <MenuItem>
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/album/${currentSong.album.id}`)}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[4px] data-[focus]:bg-white/10 cursor-pointer"
-                    >
-                      <Disc3 size={14} className="text-[#b3b3b3]" />
-                      Go to Album
-                    </button>
-                  </MenuItem>
-                )}
-                <MenuItem>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      togglePinQuickPick({
-                        id: currentSong.id,
-                        type: "song",
-                        name: currentSong.name,
-                        image: songImage,
-                        artists,
-                      })
-                    }
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[4px] data-[focus]:bg-white/10 cursor-pointer"
-                  >
-                    {pinned ? (
-                      <PinOff size={14} className="text-[#b3b3b3]" />
-                    ) : (
-                      <Pin size={14} className="text-[#b3b3b3]" />
-                    )}
-                    {pinned ? "Unpin from Quick Picks" : "Pin to Quick Picks"}
-                  </button>
-                </MenuItem>
-                <MenuItem>
-                  <button
-                    type="button"
-                    onClick={handleCopySongLink}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[4px] data-[focus]:bg-white/10 cursor-pointer"
-                  >
-                    <Share2 size={14} className="text-[#b3b3b3]" />
-                    Copy Link
-                  </button>
-                </MenuItem>
-              </MenuItems>
-            </Menu>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setRightPanelOpen(false)}
-            aria-label="Close Now Playing view"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-[#b3b3b3] hover:text-white hover:bg-white/[0.08] transition cursor-pointer btn-press"
-          >
-            <X size={17} />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => (isDrawer && onClose ? onClose() : setRightPanelOpen(false))}
+          aria-label="Close Now Playing view"
+          className="w-8 h-8 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 transition cursor-pointer btn-press"
+        >
+          <X size={17} />
+        </button>
       </div>
+    </div>
+  );
+
+  return (
+    <aside
+      className={`studio-panel relative shrink-0 flex flex-col h-full overflow-hidden bg-[#121212] ${
+        isDrawer
+          ? "w-full rounded-none"
+          : "panel-enter-right w-[292px] xl:w-[348px] 2xl:w-[380px] min-[1920px]:w-[420px]"
+      }`}
+    >
+      {/* Hidden/preloading Canvas video sits off-flow until its first frame buffers, then fades in smoothly */}
+      {hasCanvasUrl && rightPanelTab === "now-playing" && !videoReady && (
+        <video
+          src={canvasUrl}
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="auto"
+          onLoadedData={() => setVideoReady(true)}
+          onCanPlay={() => setVideoReady(true)}
+          aria-hidden="true"
+          className="pointer-events-none absolute w-px h-px opacity-0 -left-full"
+        />
+      )}
+
+      {/* Smooth ambient wash for non-Canvas mode & Queue header */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[420px] transition-opacity duration-700 ease-out"
+        style={{
+          background: ambientLayer.previous,
+          opacity: hasCanvas && rightPanelTab === "now-playing" ? 0 : 1,
+        }}
+      />
+      <div
+        key={ambientLayer.key}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[420px] transition-opacity duration-700 ease-out"
+        style={{
+          background: ambientLayer.current,
+          opacity:
+            hasCanvas && rightPanelTab === "now-playing"
+              ? 0
+              : ambientLayer.showCurrent
+              ? 1
+              : 0,
+        }}
+      />
+
+      {/* Header floats over full-bleed Canvas OR sits cleanly above square artwork */}
+      {renderHeader(hasCanvas && rightPanelTab === "now-playing")}
 
       {rightPanelTab === "now-playing" ? (
         <div
           ref={scrollRef}
-          className="relative z-10 flex-1 overflow-y-auto studio-scroll px-4 pb-5 space-y-4"
+          className="relative z-10 flex-1 overflow-y-auto studio-scroll pb-5"
         >
           {currentSong ? (
             <>
-              {/* Clean Borderless Spotify Cover / Canvas */}
-              <div
-                onClick={() => navigate(`/song/${currentSong.id}`)}
-                className="relative aspect-square w-full rounded-lg overflow-hidden bg-[#242424] shadow-[0_8px_28px_rgba(0,0,0,0.55)] cursor-pointer"
+              {/* Animated Hero Container — smoothly morphs between Square Artwork & Full-Bleed Canvas */}
+              <motion.div
+                layout="position"
+                transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
+                className="relative w-full"
               >
-                <SmartImage
-                  src={songImage}
-                  alt={currentSong.name}
-                  eager
-                  className={`w-full h-full object-cover transition-opacity duration-500 ${
-                    canvasUrl ? "opacity-0" : "opacity-100"
-                  }`}
-                />
-                {canvasUrl && (
-                  <video
-                    ref={videoRef}
-                    src={canvasUrl}
-                    autoPlay
-                    loop
-                    muted
-                    playsInline
-                    className="absolute inset-0 w-full h-full object-cover"
-                  />
-                )}
-              </div>
-
-              {/* Bold Spotify Track Title & Artist Row */}
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={currentSong.id}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4 }}
-                  transition={{ duration: 0.18 }}
-                  className="flex items-center justify-between gap-3 pt-1"
-                >
-                  <div className="min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/song/${currentSong.id}`)}
-                      className="text-[22px] font-bold tracking-tight text-white truncate block max-w-full hover:underline cursor-pointer text-left leading-tight"
+                <AnimatePresence mode="popLayout" initial={false}>
+                  {hasCanvas ? (
+                    <motion.div
+                      key={`canvas-${songId}-${canvasUrl}`}
+                      initial={{ opacity: 0, scale: 1.04 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.98 }}
+                      transition={{ duration: 0.52, ease: [0.22, 1, 0.36, 1] }}
+                      className="relative w-full h-[clamp(400px,68vh,620px)] overflow-hidden bg-black"
                     >
-                      {currentSong.name}
-                    </button>
-                    <p className="text-[14px] text-[#b3b3b3] truncate mt-1 font-medium">
-                      {artists.map((a, i) => (
-                        <span key={a?.id || `${a?.name}-${i}`}>
-                          <button
-                            type="button"
-                            onClick={() => a?.id && navigate(`/artist/${a.id}`)}
-                            className="hover:underline hover:text-white cursor-pointer inline"
-                          >
-                            {a?.name}
-                          </button>
-                          {i < artists.length - 1 && ", "}
-                        </span>
-                      ))}
-                    </p>
-                  </div>
+                      <video
+                        ref={videoRef}
+                        src={canvasUrl}
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                        onClick={() => navigate(`/song/${currentSong.id}`)}
+                        className="absolute inset-0 w-full h-full object-cover cursor-pointer"
+                      />
 
-                  <button
-                    type="button"
-                    onClick={() => toggleLike(currentSong)}
-                    aria-label={liked ? "Remove from Liked Songs" : "Add to Liked Songs"}
-                    className={`p-1.5 rounded-full transition cursor-pointer btn-press shrink-0 ${
-                      liked
-                        ? "text-violet-400 heart-pop"
-                        : "text-[#b3b3b3] hover:text-white"
-                    }`}
-                  >
-                    <Heart size={20} fill={liked ? "currentColor" : "none"} />
-                  </button>
-                </motion.div>
-              </AnimatePresence>
+                      {/* Subtle top vignette for header legibility + seamless bottom fade into #121212 */}
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/65 via-black/25 to-transparent"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-0 h-52 bg-gradient-to-t from-[#121212] via-[#121212]/72 via-35% to-transparent"
+                      />
 
-              {/* Iconic Spotify "About the artist" Card */}
-              {primaryArtist && (
-                <div className="rounded-lg bg-[#242424] overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      primaryArtist.id && navigate(`/artist/${primaryArtist.id}`)
-                    }
-                    className="relative h-44 w-full block overflow-hidden cursor-pointer"
-                  >
-                    <SmartImage
-                      src={getImageUrl(primaryArtist.image, 2)}
-                      alt={primaryArtist.name}
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-black/25" />
-                    <span className="absolute top-3.5 left-4 text-[14px] font-bold text-white drop-shadow">
-                      About the artist
-                    </span>
-                  </button>
-
-                  <div className="p-4 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          primaryArtist.id && navigate(`/artist/${primaryArtist.id}`)
-                        }
-                        className="text-[15px] font-bold text-white hover:underline truncate block max-w-full cursor-pointer text-left"
+                      {/* Track Title, Artists & (+) Like button nestled cleanly at the base of the Canvas */}
+                      <motion.div
+                        initial={{ opacity: 0, y: 14 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.42, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+                        className="absolute inset-x-0 bottom-0 z-10 px-4 pb-4 pt-10"
                       >
-                        {primaryArtist.name}
-                      </button>
-                      <p className="text-xs text-[#b3b3b3] mt-0.5 capitalize">
-                        {primaryArtist.type || "Artist"}
-                      </p>
-                    </div>
+                        {renderTrackInfoRow()}
+                      </motion.div>
+                    </motion.div>
+                  ) : (
+                    <motion.div
+                      key={`cover-${songId}`}
+                      initial={{ opacity: 0, scale: 0.95, y: 10 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.96, y: -8 }}
+                      transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+                      className="px-4 pt-1 space-y-4"
+                    >
+                      <div
+                        onClick={() => navigate(`/song/${currentSong.id}`)}
+                        className="relative aspect-square w-full rounded-[10px] overflow-hidden bg-[#242424] shadow-[0_12px_32px_rgba(0,0,0,0.52)] cursor-pointer"
+                      >
+                        <SmartImage
+                          src={songImage}
+                          alt={currentSong.name}
+                          eager
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
 
+                      {renderTrackInfoRow()}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </motion.div>
+
+              {/* Cards Stack Below Hero — glides smoothly when hero height changes */}
+              <motion.div
+                layout="position"
+                transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
+                className="px-4 pt-3.5 space-y-4"
+              >
+                {/* Spotify-Style Tinted Lyrics Preview Card */}
+                {renderLyricsPreviewCard()}
+
+                {/* Iconic Spotify "About the artist" Card */}
+                {primaryArtist && (
+                  <div className="rounded-[10px] bg-[#242424] overflow-hidden">
                     <button
                       type="button"
-                      onClick={() => toggleArtist(primaryArtist)}
-                      className={`px-4 h-8 rounded-full text-xs font-bold transition cursor-pointer shrink-0 btn-press border ${
-                        artistSaved
-                          ? "bg-white text-black border-white hover:bg-zinc-200"
-                          : "bg-transparent text-white border-[#727272] hover:border-white hover:scale-[1.03]"
-                      }`}
+                      onClick={() =>
+                        primaryArtist.id && navigate(`/artist/${primaryArtist.id}`)
+                      }
+                      className="relative h-44 w-full block overflow-hidden cursor-pointer"
                     >
-                      {artistSaved ? "Following" : "Follow"}
+                      <SmartImage
+                        src={getImageUrl(primaryArtist.image, 2)}
+                        alt={primaryArtist.name}
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-black/25" />
+                      <span className="absolute top-3.5 left-4 text-[14px] font-bold text-white drop-shadow">
+                        About the artist
+                      </span>
                     </button>
-                  </div>
-                </div>
-              )}
 
-              {/* Iconic Spotify "Credits" Card */}
-              <div className="rounded-lg bg-[#242424] p-4 space-y-3.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[15px] font-bold text-white">Credits</span>
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/song/${currentSong.id}`)}
-                    className="text-xs font-bold text-[#b3b3b3] hover:text-white hover:underline cursor-pointer"
-                  >
-                    Show all
-                  </button>
-                </div>
-
-                {artists.slice(0, 2).map((artist, idx) => {
-                  const isSaved = artist?.id ? isArtistSaved(artist.id) : false;
-                  return (
-                    <div
-                      key={artist?.id || `${artist?.name}-${idx}`}
-                      className="flex items-center justify-between gap-2"
-                    >
+                    <div className="p-4 flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <button
                           type="button"
                           onClick={() =>
-                            artist?.id && navigate(`/artist/${artist.id}`)
+                            primaryArtist.id &&
+                            navigate(`/artist/${primaryArtist.id}`)
                           }
-                          className="text-[14px] font-semibold text-white hover:underline truncate block max-w-full cursor-pointer text-left"
+                          className="text-[15px] font-bold text-white hover:underline truncate block max-w-full cursor-pointer text-left"
                         >
-                          {artist?.name}
+                          {primaryArtist.name}
                         </button>
-                        <p className="text-xs text-[#b3b3b3]">
-                          {idx === 0 ? "Main Artist" : "Featured Artist"}
+                        <p className="text-xs text-[#b3b3b3] mt-0.5 capitalize">
+                          {primaryArtist.type || "Artist"}
                         </p>
                       </div>
 
-                      {artist?.id && (
-                        <button
-                          type="button"
-                          onClick={() => toggleArtist(artist)}
-                          className={`px-3.5 h-7 rounded-full text-xs font-bold transition cursor-pointer shrink-0 btn-press border ${
-                            isSaved
-                              ? "bg-white text-black border-white hover:bg-zinc-200"
-                              : "bg-transparent text-white border-[#727272] hover:border-white"
-                          }`}
-                        >
-                          {isSaved ? "Following" : "Follow"}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-
-                {currentSong.album?.name && (
-                  <div className="pt-2 border-t border-white/[0.08] flex items-center justify-between gap-2">
-                    <div className="min-w-0">
                       <button
                         type="button"
-                        onClick={() =>
-                          currentSong.album?.id &&
-                          navigate(`/album/${currentSong.album.id}`)
-                        }
-                        className="text-[13px] font-semibold text-white hover:underline truncate block max-w-full cursor-pointer text-left"
+                        onClick={() => toggleArtist(primaryArtist)}
+                        className={`px-4 h-8 rounded-full text-xs font-bold transition cursor-pointer shrink-0 btn-press border ${
+                          artistSaved
+                            ? "bg-white text-black border-white hover:bg-zinc-200"
+                            : "bg-transparent text-white border-[#727272] hover:border-white hover:scale-[1.03]"
+                        }`}
                       >
-                        {currentSong.album.name}
+                        {artistSaved ? "Following" : "Follow"}
                       </button>
-                      <p className="text-xs text-[#b3b3b3] tabular-nums">
-                        Album
-                        {currentSong.year ? ` • ${currentSong.year}` : ""}
-                        {currentSong.duration
-                          ? ` • ${formatDuration(currentSong.duration)}`
-                          : ""}
-                      </p>
                     </div>
                   </div>
                 )}
-              </div>
 
-              {/* Iconic Spotify "Next in queue" Card */}
-              {nextSong && (
-                <div className="rounded-lg bg-[#242424] p-4">
-                  <div className="flex items-center justify-between mb-3">
+                {/* Iconic Spotify "Credits" Card */}
+                <div className="rounded-[10px] bg-[#242424] p-4 space-y-3.5">
+                  <div className="flex items-center justify-between">
                     <span className="text-[15px] font-bold text-white">
-                      Next in queue
+                      Credits
                     </span>
                     <button
                       type="button"
-                      onClick={() => setRightPanelTab("queue")}
+                      onClick={() => navigate(`/song/${currentSong.id}`)}
                       className="text-xs font-bold text-[#b3b3b3] hover:text-white hover:underline cursor-pointer"
                     >
-                      Open queue
+                      Show all
                     </button>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => playSong(getSongId(nextSong), playlistSongs)}
-                    className="group w-full flex items-center gap-3 p-1.5 -mx-1.5 rounded-md hover:bg-white/[0.08] transition cursor-pointer text-left"
-                  >
-                    <div className="relative w-12 h-12 rounded-[4px] overflow-hidden shrink-0">
-                      <SmartImage
-                        src={getImageUrl(nextSong.image, 1)}
-                        alt={getSongTitle(nextSong)}
-                        className="w-full h-full object-cover"
-                      />
-                      <span className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                        <Play size={16} fill="white" className="text-white translate-x-[1px]" />
-                      </span>
+                  {artists.slice(0, 2).map((artist, idx) => {
+                    const isSaved = artist?.id ? isArtistSaved(artist.id) : false;
+                    return (
+                      <div
+                        key={artist?.id || `${artist?.name}-${idx}`}
+                        className="flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              artist?.id && navigate(`/artist/${artist.id}`)
+                            }
+                            className="text-[14px] font-semibold text-white hover:underline truncate block max-w-full cursor-pointer text-left"
+                          >
+                            {artist?.name}
+                          </button>
+                          <p className="text-xs text-[#b3b3b3]">
+                            {idx === 0 ? "Main Artist" : "Featured Artist"}
+                          </p>
+                        </div>
+
+                        {artist?.id && (
+                          <button
+                            type="button"
+                            onClick={() => toggleArtist(artist)}
+                            className={`px-3.5 h-7 rounded-full text-xs font-bold transition cursor-pointer shrink-0 btn-press border ${
+                              isSaved
+                                ? "bg-white text-black border-white hover:bg-zinc-200"
+                                : "bg-transparent text-white border-[#727272] hover:border-white"
+                            }`}
+                          >
+                            {isSaved ? "Following" : "Follow"}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {currentSong.album?.name && (
+                    <div className="pt-2 border-t border-white/[0.08] flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            currentSong.album?.id &&
+                            navigate(`/album/${currentSong.album.id}`)
+                          }
+                          className="text-[13px] font-semibold text-white hover:underline truncate block max-w-full cursor-pointer text-left"
+                        >
+                          {currentSong.album.name}
+                        </button>
+                        <p className="text-xs text-[#b3b3b3] tabular-nums">
+                          Album
+                          {currentSong.year ? ` • ${currentSong.year}` : ""}
+                          {currentSong.duration
+                            ? ` • ${formatDuration(currentSong.duration)}`
+                            : ""}
+                        </p>
+                      </div>
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[14px] font-semibold text-white truncate">
-                        {getSongTitle(nextSong)}
-                      </p>
-                      <p className="text-xs text-[#b3b3b3] truncate mt-0.5">
-                        {getArtistList(nextSong)
-                          .map((a) => a.name)
-                          .join(", ") || "Unknown Artist"}
-                      </p>
-                    </div>
-                  </button>
+                  )}
                 </div>
-              )}
+
+                {/* Iconic Spotify "Next in queue" Card */}
+                {nextSong && (
+                  <div className="rounded-[10px] bg-[#242424] p-4">
+                    <div className="flex items-center justify-between mb-3">
+                      <span className="text-[15px] font-bold text-white">
+                        Next in queue
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setRightPanelTab("queue")}
+                        className="text-xs font-bold text-[#b3b3b3] hover:text-white hover:underline cursor-pointer"
+                      >
+                        Open queue
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => playSong(getSongId(nextSong), playlistSongs)}
+                      className="group w-full flex items-center gap-3 p-1.5 -mx-1.5 rounded-md hover:bg-white/[0.08] transition cursor-pointer text-left"
+                    >
+                      <div className="relative w-12 h-12 rounded-[4px] overflow-hidden shrink-0">
+                        <SmartImage
+                          src={getImageUrl(nextSong.image, 1)}
+                          alt={getSongTitle(nextSong)}
+                          className="w-full h-full object-cover"
+                        />
+                        <span className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                          <Play
+                            size={16}
+                            fill="white"
+                            className="text-white translate-x-[1px]"
+                          />
+                        </span>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[15px] font-medium leading-[1.25] text-white truncate">
+                          {getSongTitle(nextSong)}
+                        </p>
+                        <p className="text-[13px] text-[#b3b3b3] leading-[1.25] truncate mt-0.5">
+                          {getArtistList(nextSong)
+                            .map((a) => a.name)
+                            .join(", ") || "Unknown Artist"}
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+                )}
+              </motion.div>
             </>
           ) : (
             <div className="h-full flex flex-col items-center justify-center text-center px-6 py-12">
@@ -582,16 +813,20 @@ export default function RightSidebar() {
                       {isPlaying ? (
                         <Pause size={15} fill="white" className="text-white" />
                       ) : (
-                        <Play size={15} fill="white" className="text-white translate-x-[1px]" />
+                        <Play
+                          size={15}
+                          fill="white"
+                          className="text-white translate-x-[1px]"
+                        />
                       )}
                     </span>
                   </div>
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-[14px] font-semibold text-violet-300 truncate">
+                  <p className="text-[15px] font-medium leading-[1.25] text-violet-300 truncate">
                     {currentSong.name}
                   </p>
-                  <p className="text-xs text-[#b3b3b3] truncate">
+                  <p className="text-[13px] text-[#b3b3b3] leading-[1.25] truncate mt-0.5">
                     {artists.map((a) => a.name).join(", ") || "Unknown Artist"}
                   </p>
                 </div>
@@ -638,15 +873,19 @@ export default function RightSidebar() {
                           className="w-full h-full object-cover"
                         />
                         <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                          <Play size={15} fill="white" className="text-white translate-x-[1px]" />
+                          <Play
+                            size={15}
+                            fill="white"
+                            className="text-white translate-x-[1px]"
+                          />
                         </div>
                       </div>
 
                       <div className="flex-1 min-w-0">
-                        <p className="text-[14px] font-medium text-white truncate">
+                        <p className="text-[15px] font-medium leading-[1.25] text-white truncate">
                           {getSongTitle(song)}
                         </p>
-                        <p className="text-xs text-[#b3b3b3] truncate">
+                        <p className="text-[13px] text-[#b3b3b3] leading-[1.25] truncate mt-0.5">
                           {getArtistList(song)
                             .map((a) => a.name)
                             .join(", ") || "Unknown Artist"}

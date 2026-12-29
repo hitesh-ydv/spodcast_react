@@ -12,7 +12,7 @@ export default function MediaCard({
   item,
   subtitle,
   round = false,
-  widthClass = "w-[162px] sm:w-[174px]",
+  widthClass = "w-[144px] sm:w-[168px] md:w-[178px] xl:w-[192px] 2xl:w-[212px] min-[1920px]:w-[232px]",
   isCurrent = false,
   isPlaying = false,
   isLoading = false,
@@ -35,10 +35,10 @@ export default function MediaCard({
           navigate(`/${type}/${id}`);
         }
       }}
-      className={`media-card card-lift group flex-shrink-0 ${widthClass} rounded-md p-2.5 bg-transparent hover:bg-[#1f1f1f] cursor-pointer`}
+      className={`media-card card-lift group flex-shrink-0 ${widthClass} rounded-md p-2 sm:p-2.5 2xl:p-3 bg-transparent hover:bg-[#1f1f1f] cursor-pointer`}
     >
       <div
-        className={`relative aspect-square w-full overflow-hidden mb-3 bg-[#242424] shadow-[0_8px_24px_rgba(0,0,0,0.5)] ${
+        className={`relative aspect-square w-full overflow-hidden mb-2.5 bg-[#242424] shadow-[0_8px_24px_rgba(0,0,0,0.5)] ${
           round ? "rounded-full" : "rounded-md"
         }`}
       >
@@ -65,7 +65,7 @@ export default function MediaCard({
             }}
             className={`card-play-btn btn-press ${
               isActivePlaying || isLoading ? "active" : ""
-            } absolute bottom-2 right-2 w-12 h-12 rounded-full studio-gradient-btn flex items-center justify-center cursor-pointer hover:scale-[1.06] disabled:cursor-wait`}
+            } absolute bottom-2 right-2 w-10 h-10 sm:w-12 sm:h-12 rounded-full studio-gradient-btn flex items-center justify-center cursor-pointer hover:scale-[1.06] disabled:cursor-wait`}
           >
             {isLoading ? (
               <Loader2 size={18} className="animate-spin" />
@@ -84,14 +84,14 @@ export default function MediaCard({
       </div>
 
       <h3
-        className={`text-sm font-semibold truncate leading-snug ${
-          isCurrent ? "studio-text-gradient" : "text-zinc-100"
+        className={`text-[15px] sm:text-[15.5px] font-semibold truncate leading-[1.25] tracking-[-0.01em] ${
+          isCurrent ? "studio-text-gradient" : "text-white"
         }`}
       >
         {title}
       </h3>
 
-      <p className="text-xs text-zinc-400 line-clamp-2 mt-1 leading-relaxed font-medium min-h-[2rem]">
+      <p className="text-[13px] sm:text-[13.5px] text-[#b3b3b3] line-clamp-2 mt-0.5 leading-[1.32] font-normal min-h-[2.25rem]">
         {subtitle ? (
           subtitle
         ) : artists.length > 0 ? (

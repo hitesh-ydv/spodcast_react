@@ -146,7 +146,7 @@ export default function Search() {
   // Authentic Spotify Empty / "Browse all" view
   if (!query.trim()) {
     return (
-      <div className="p-5 md:p-6 pb-12 space-y-8 fade-up-soft">
+      <div className="p-3.5 sm:p-5 md:p-6 2xl:p-8 pb-12 space-y-8 fade-up-soft">
         {recentSearches.length > 0 && (
           <section>
             <div className="flex items-center justify-between mb-3">
@@ -194,22 +194,22 @@ export default function Search() {
             Browse all
           </h1>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[1920px]:grid-cols-7 gap-2.5 sm:gap-3.5 md:gap-4">
             {BROWSE_CATEGORIES.map(({ label, query: q, color, icon: Icon }) => (
               <button
                 key={label}
                 type="button"
                 onClick={() => setQuery(q)}
                 style={{ backgroundColor: color }}
-                className="relative h-40 md:h-44 rounded-lg p-4 text-left overflow-hidden cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all shadow-[0_8px_24px_rgba(0,0,0,0.35)] group"
+                className="relative h-28 sm:h-36 md:h-44 2xl:h-48 rounded-lg p-3 sm:p-4 text-left overflow-hidden cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all shadow-[0_8px_24px_rgba(0,0,0,0.35)] group"
               >
-                <span className="relative z-10 text-xl md:text-[22px] font-extrabold tracking-tight text-white block pr-8 leading-tight">
+                <span className="relative z-10 text-base sm:text-xl md:text-[22px] font-extrabold tracking-tight text-white block pr-6 sm:pr-8 leading-tight">
                   {label}
                 </span>
 
                 {/* Classic Spotify tilted bottom-right graphic tile */}
-                <div className="absolute -right-3 -bottom-3 w-24 h-24 rounded-md bg-black/20 backdrop-blur-xs shadow-2xl rotate-[24deg] flex items-center justify-center border border-white/10 group-hover:rotate-[18deg] group-hover:scale-105 transition-transform duration-300">
-                  <Icon size={38} className="text-white/90 -rotate-[12deg]" />
+                <div className="absolute -right-3 -bottom-3 w-16 h-16 sm:w-22 sm:h-22 md:w-24 md:h-24 rounded-md bg-black/20 backdrop-blur-xs shadow-2xl rotate-[24deg] flex items-center justify-center border border-white/10 group-hover:rotate-[18deg] group-hover:scale-105 transition-transform duration-300">
+                  <Icon size={28} className="sm:w-9 sm:h-9 text-white/90 -rotate-[12deg]" />
                 </div>
               </button>
             ))}
@@ -243,7 +243,7 @@ export default function Search() {
   return (
     <div className="pb-12">
       {/* Sticky Spotify Filter Chips */}
-      <div className="sticky top-0 z-20 flex items-center gap-2 overflow-x-auto scrollbar-hide px-5 md:px-6 py-3.5 bg-[#121212]/95 backdrop-blur-md">
+      <div className="sticky top-0 z-20 flex items-center gap-2 overflow-x-auto scrollbar-hide px-3.5 sm:px-5 md:px-6 2xl:px-8 py-3 sm:py-3.5 bg-[#121212]/95 backdrop-blur-md">
         {FILTERS.map((filter) => {
           const active = activeFilter === filter;
           return (
@@ -287,7 +287,7 @@ export default function Search() {
           {activeFilter === "All" && (
             <>
               {(top || songs.length > 0) && (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 px-5 md:px-6">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 px-3.5 sm:px-5 md:px-6 2xl:px-8">
                   {/* Top Result Card */}
                   {top && (
                     <div className="lg:col-span-5 flex flex-col">
@@ -313,7 +313,7 @@ export default function Search() {
                         />
 
                         <div className="mt-5 pr-14">
-                          <h3 className="text-3xl font-extrabold tracking-tight text-white line-clamp-1">
+                          <h3 className="text-2xl sm:text-3xl 2xl:text-4xl font-extrabold tracking-tight text-white line-clamp-1">
                             {top.title}
                           </h3>
                           <p className="text-sm font-medium text-[#b3b3b3] mt-1.5 flex items-center gap-2 truncate">
@@ -510,11 +510,11 @@ export default function Search() {
 
           {/* Dedicated Full Songs Table */}
           {activeFilter === "Songs" && songs.length > 0 && (
-            <div className="px-4 md:px-6 space-y-0.5">
-              <div className="flex items-center gap-3.5 px-3 py-2 mb-1 border-b border-white/[0.08] text-[11px] font-semibold uppercase tracking-wider text-[#b3b3b3]">
+            <div className="px-2 sm:px-4 md:px-6 2xl:px-8 space-y-0.5">
+              <div className="flex items-center gap-2.5 sm:gap-3.5 px-2 sm:px-3 py-2 mb-1 border-b border-white/[0.08] text-[11px] font-semibold uppercase tracking-wider text-[#b3b3b3]">
                 <span className="w-6 text-center">#</span>
                 <span className="flex-1">Title</span>
-                <span className="hidden md:block w-44">Album</span>
+                <span className="hidden lg:block w-44 xl:w-56 2xl:w-64">Album</span>
                 <span className="hidden sm:flex w-10 justify-end">
                   <Clock size={14} />
                 </span>
@@ -545,7 +545,7 @@ export default function Search() {
 
           {/* Dedicated Full Artists Grid */}
           {activeFilter === "Artists" && artists.length > 0 && (
-            <div className="px-5 md:px-6 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-2">
+            <div className="px-3.5 sm:px-5 md:px-6 2xl:px-8 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[1920px]:grid-cols-7 min-[2300px]:grid-cols-8 gap-2 sm:gap-2.5 lg:gap-3">
               {artists.map((artist) => (
                 <MediaCard
                   key={artist.id}
@@ -575,7 +575,7 @@ export default function Search() {
 
           {/* Dedicated Full Albums Grid */}
           {activeFilter === "Albums" && albums.length > 0 && (
-            <div className="px-5 md:px-6 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-2">
+            <div className="px-3.5 sm:px-5 md:px-6 2xl:px-8 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[1920px]:grid-cols-7 min-[2300px]:grid-cols-8 gap-2 sm:gap-2.5 lg:gap-3">
               {albums.map((album) => (
                 <MediaCard
                   key={album.id}
@@ -604,7 +604,7 @@ export default function Search() {
 
           {/* Dedicated Full Playlists Grid */}
           {activeFilter === "Playlists" && playlists.length > 0 && (
-            <div className="px-5 md:px-6 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-2">
+            <div className="px-3.5 sm:px-5 md:px-6 2xl:px-8 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[1920px]:grid-cols-7 min-[2300px]:grid-cols-8 gap-2 sm:gap-2.5 lg:gap-3">
               {playlists.map((pl) => (
                 <MediaCard
                   key={pl.id}
