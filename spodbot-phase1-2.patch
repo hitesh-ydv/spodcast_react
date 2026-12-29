@@ -1,0 +1,1105 @@
+diff --git a/backend/.env.example b/backend/.env.example
+index 8fe2a95..2b00ccd 100644
+--- a/backend/.env.example
++++ b/backend/.env.example
+@@ -18,3 +18,7 @@ ALLOWED_ORIGINS=https://spodcast.me,https://www.spodcast.me,http://45.195.129.22
+ # Auth secrets (copy your values from .dev.vars or Cloudflare secrets)
+ GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
+ JWT_SECRET=replace-with-a-long-random-secret
++
++# SpodBot AI chat (Gemini) — key sirf server par rakho, frontend me kabhi nahi
++GEMINI_API_KEY=your-gemini-api-key
++# GEMINI_MODEL=gemini-3.1-flash-lite
+diff --git a/backend/database/chat_memory.sql b/backend/database/chat_memory.sql
+new file mode 100644
+index 0000000..4ef8089
+--- /dev/null
++++ b/backend/database/chat_memory.sql
+@@ -0,0 +1,22 @@
++-- SpodBot persistent context memory (Phase 1)
++-- chat_memory: one row per user — learned profile JSON + rolling summary
++-- chat_messages: recent conversation turns (pruned to last 200 per user in code)
++CREATE TABLE IF NOT EXISTS chat_memory (
++  user_id INTEGER PRIMARY KEY,
++  profile_json TEXT NOT NULL DEFAULT '{}',
++  summary TEXT NOT NULL DEFAULT '',
++  updated_at INTEGER NOT NULL,
++  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
++);
++
++CREATE TABLE IF NOT EXISTS chat_messages (
++  id INTEGER PRIMARY KEY AUTOINCREMENT,
++  user_id INTEGER NOT NULL,
++  role TEXT NOT NULL CHECK(role IN ('user', 'bot')),
++  text TEXT NOT NULL,
++  created_at INTEGER NOT NULL,
++  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
++);
++
++CREATE INDEX IF NOT EXISTS idx_chat_messages_user
++ON chat_messages(user_id, id DESC);
+diff --git a/backend/server.node.js b/backend/server.node.js
+index 3ddb6bc..f558140 100644
+--- a/backend/server.node.js
++++ b/backend/server.node.js
+@@ -106,6 +106,7 @@ if (wantD1) {
+     "recommendations.sql",
+     "user_data.sql",
+     "user_playlists.sql",
++    "chat_memory.sql",
+   ];
+ 
+   for (const file of schemaFiles) {
+diff --git a/backend/src/controllers/chat.controller.js b/backend/src/controllers/chat.controller.js
+index 75164c3..de7a34b 100644
+--- a/backend/src/controllers/chat.controller.js
++++ b/backend/src/controllers/chat.controller.js
+@@ -1,8 +1,17 @@
+ import { readJsonBody, cleanString } from "../utils/response.js";
++import {
++  getChatMemory,
++  saveChatMemory,
++  appendChatMessages,
++  getRecentChatMessages,
++  clearChatMemory,
++  mergeProfile,
++  EMPTY_PROFILE,
++} from "../repositories/chat.repository.js";
+ 
+ const DEFAULT_MODEL = "gemini-3.1-flash-lite";
+ const FALLBACK_MODEL = "gemini-flash-lite-latest";
+-const MAX_HISTORY_ITEMS = 6;
++const MAX_HISTORY_ITEMS = 12;
+ const MAX_MESSAGE_CHARS = 600;
+ const PER_MINUTE_LIMIT = 12;
+ const PER_DAY_LIMIT = 60;
+@@ -46,7 +55,171 @@ function checkRateLimit(userId) {
+   return { allowed: true };
+ }
+ 
+-function buildSystemPrompt(context = {}) {
++// ---------------------------------------------------------------------------
++// AI actions (Phase 2): Gemini returns structured JSON { reply, actions[] }.
++// Every action is validated against this whitelist before it reaches the
++// frontend, which executes it through the existing player/context functions.
++// ---------------------------------------------------------------------------
++const ACTION_TYPES = new Set([
++  "play_query",       // { query } search + play first, queue rest
++  "mood_queue",       // { query, label } mood/vibe queue
++  "create_playlist",  // { name, query } create playlist and fill from search
++  "pause",
++  "resume",
++  "next",
++  "prev",
++  "shuffle",          // { value: true|false|null(toggle) }
++  "repeat",           // { mode: off|one|all|cycle }
++  "volume",           // { value: 0-100 }
++  "volume_delta",     // { value: -50..50 }
++  "mute",             // { value: true|false }
++  "like_current",
++  "play_liked",
++  "clear_queue",
++  "sleep_timer",      // { minutes: 1-180 } or { mode: "track"|"cancel" }
++  "slowed_reverb",    // { preset: normal|classic|deep|hall|nightcore }
++  "eq_preset",        // { preset: flat|bass|vocal|lofi|club }
++  "crossfade",        // { seconds: 0-12 }
++  "navigate",         // { path } whitelisted routes only
++  "open_settings",    // { tab } whitelisted tabs only
++]);
++const NAV_PATHS = new Set(["/", "/search", "/library", "/liked", "/wrapped", "/user/me"]);
++const SETTINGS_TABS = new Set(["playback", "fx", "crossfade", "eq", "shortcuts"]);
++const FX_PRESETS = new Set(["normal", "classic", "deep", "hall", "nightcore"]);
++const EQ_PRESETS = new Set(["flat", "bass", "vocal", "lofi", "club"]);
++const REPEAT_MODES = new Set(["off", "one", "all", "cycle"]);
++const MAX_ACTIONS = 4;
++
++export function validateActions(raw) {
++  if (!Array.isArray(raw)) return [];
++  const out = [];
++  for (const item of raw) {
++    if (!item || typeof item !== "object") continue;
++    const type = String(item.type || "").trim();
++    if (!ACTION_TYPES.has(type)) continue;
++    const action = { type };
++
++    if (type === "play_query" || type === "mood_queue" || type === "create_playlist") {
++      action.query = cleanString(item.query, 120);
++      if (!action.query) continue;
++    }
++    if (type === "mood_queue") action.label = cleanString(item.label, 60) || "Vibe";
++    if (type === "create_playlist") {
++      action.name = cleanString(item.name, 60) || "SpodBot Playlist";
++    }
++    if (type === "shuffle" || type === "mute") {
++      action.value = typeof item.value === "boolean" ? item.value : null;
++      if (type === "mute" && action.value === null) continue;
++    }
++    if (type === "repeat") {
++      action.mode = REPEAT_MODES.has(item.mode) ? item.mode : "cycle";
++    }
++    if (type === "volume") {
++      const v = Number(item.value);
++      if (!Number.isFinite(v)) continue;
++      action.value = Math.max(0, Math.min(100, Math.round(v)));
++    }
++    if (type === "volume_delta") {
++      const v = Number(item.value);
++      if (!Number.isFinite(v) || v === 0) continue;
++      action.value = Math.max(-50, Math.min(50, Math.round(v)));
++    }
++    if (type === "sleep_timer") {
++      if (item.mode === "track" || item.mode === "cancel") {
++        action.mode = item.mode;
++      } else {
++        const mins = Number(item.minutes);
++        if (!Number.isFinite(mins)) continue;
++        action.minutes = Math.max(1, Math.min(180, Math.round(mins)));
++      }
++    }
++    if (type === "slowed_reverb") {
++      if (!FX_PRESETS.has(item.preset)) continue;
++      action.preset = item.preset;
++    }
++    if (type === "eq_preset") {
++      if (!EQ_PRESETS.has(item.preset)) continue;
++      action.preset = item.preset;
++    }
++    if (type === "crossfade") {
++      const sec = Number(item.seconds);
++      if (!Number.isFinite(sec)) continue;
++      action.seconds = Math.max(0, Math.min(12, Math.round(sec)));
++    }
++    if (type === "navigate") {
++      if (!NAV_PATHS.has(item.path)) continue;
++      action.path = item.path;
++    }
++    if (type === "open_settings") {
++      action.tab = SETTINGS_TABS.has(item.tab) ? item.tab : "playback";
++    }
++
++    out.push(action);
++    if (out.length >= MAX_ACTIONS) break;
++  }
++  return out;
++}
++
++// Gemini structured-output schema mirroring the whitelist above.
++const RESPONSE_SCHEMA = {
++  type: "OBJECT",
++  properties: {
++    reply: { type: "STRING" },
++    actions: {
++      type: "ARRAY",
++      items: {
++        type: "OBJECT",
++        properties: {
++          type: { type: "STRING", enum: [...ACTION_TYPES] },
++          query: { type: "STRING" },
++          label: { type: "STRING" },
++          name: { type: "STRING" },
++          preset: { type: "STRING" },
++          mode: { type: "STRING" },
++          path: { type: "STRING" },
++          tab: { type: "STRING" },
++          value: { type: "NUMBER" },
++          minutes: { type: "NUMBER" },
++          seconds: { type: "NUMBER" },
++        },
++        required: ["type"],
++      },
++    },
++    memory: {
++      type: "OBJECT",
++      properties: {
++        favoriteArtists: { type: "ARRAY", items: { type: "STRING" } },
++        moods: { type: "ARRAY", items: { type: "STRING" } },
++        language: { type: "STRING" },
++        notes: { type: "ARRAY", items: { type: "STRING" } },
++      },
++    },
++  },
++  required: ["reply"],
++};
++
++// Note: shuffle/mute boolean arrives as value 1/0 through the NUMBER field;
++// normalize before whitelist validation.
++function normalizeRawActions(raw) {
++  if (!Array.isArray(raw)) return [];
++  return raw.map((a) => {
++    if (!a || typeof a !== "object") return a;
++    if ((a.type === "shuffle" || a.type === "mute") && typeof a.value === "number") {
++      return { ...a, value: a.value !== 0 };
++    }
++    return a;
++  });
++}
++
++function cleanStringArray(value, maxItems, maxLen) {
++  if (!Array.isArray(value)) return [];
++  return value
++    .map((v) => cleanString(v, maxLen))
++    .filter(Boolean)
++    .slice(0, maxItems);
++}
++
++function buildSystemPrompt(context = {}, memory = {}) {
+   const parts = [];
+   if (context.firstName) parts.push(`User name: ${cleanString(context.firstName, 40)}`);
+   if (context.currentSong) {
+@@ -63,6 +236,28 @@ function buildSystemPrompt(context = {}) {
+   if (Number.isFinite(Number(context.likedCount))) {
+     parts.push(`Liked songs count: ${Number(context.likedCount)}`);
+   }
++  const recentSongs = cleanStringArray(context.recentSongs, 5, 100);
++  if (recentSongs.length) parts.push(`Recently played: ${recentSongs.join("; ")}`);
++  const topArtists = cleanStringArray(context.topArtists, 5, 60);
++  if (topArtists.length) parts.push(`Top artists: ${topArtists.join(", ")}`);
++  const playlists = cleanStringArray(context.playlistNames, 6, 60);
++  if (playlists.length) parts.push(`User playlists: ${playlists.join(", ")}`);
++  const searches = cleanStringArray(context.recentSearches, 5, 60);
++  if (searches.length) parts.push(`Recent searches: ${searches.join(", ")}`);
++  const queueNext = cleanStringArray(context.queueNext, 3, 100);
++  if (queueNext.length) parts.push(`Up next in queue: ${queueNext.join("; ")}`);
++  if (context.localTime) parts.push(`User local time: ${cleanString(context.localTime, 40)}`);
++
++  const profile = memory.profile || EMPTY_PROFILE;
++  const memoryParts = [];
++  if (profile.favoriteArtists?.length) {
++    memoryParts.push(`favourite artists: ${profile.favoriteArtists.join(", ")}`);
++  }
++  if (profile.moods?.length) memoryParts.push(`moods they ask for: ${profile.moods.join(", ")}`);
++  if (profile.language) memoryParts.push(`preferred language: ${profile.language}`);
++  if (profile.lastMoodLabel) memoryParts.push(`last mood queue: ${profile.lastMoodLabel}`);
++  if (profile.notes?.length) memoryParts.push(`notes: ${profile.notes.join("; ")}`);
++  if (memory.summary) memoryParts.push(`summary: ${cleanString(memory.summary, 400)}`);
+ 
+   return [
+     "You are SpodBot, the warm, witty, concise music assistant built inside Spodcast (a Spotify-inspired music streaming web app).",
+@@ -74,8 +269,10 @@ function buildSystemPrompt(context = {}) {
+     "- 5-Band Equalizer (Flat, Bass Boost, Vocal, Lo-fi, Club, Custom) & beat-reactive Visualizer (/settings?tab=eq).",
+     "- Sleep Timer (15/30/45/60 min or End of track with 5s fade-out).",
+     "- Custom User Playlists, Liked Songs, Listening Rooms (real-time synced with friends), Canvas video loops, Lyrics preview in Right Sidebar, Spodcast Wrapped (/wrapped), PWA install.",
+-    "Honesty rule: NEVER claim you already changed playback, volume, timer, or played a song yourself — if the user wants an action, tell them to type a short command like 'sad songs lagao', 'slowed reverb on', '30m sleep timer', 'bass boost', or 'crossfade 6s'.",
++    "ACTIONS: You CAN control the app. When the user clearly wants something done (play a song/mood, pause, next, volume, FX, EQ, crossfade, sleep timer, like, playlist, navigation), include it in the actions array and write the reply as if it is being done now. You may combine up to 4 actions for multi-step requests (e.g. sad songs + slowed reverb + 30 min sleep timer). For play_query/mood_queue/create_playlist put good search words in query. For shuffle/mute put value 1 for on, 0 for off. Do NOT add actions for casual chat, questions, or when you are only suggesting something — ask first in that case and let the user confirm.",
++    "MEMORY: If the user reveals a lasting preference (favourite artist, language, usual mood, routine like gym at night), put it in the memory object so it is remembered across sessions. Only lasting facts, never one-off requests.",
+     parts.length ? `Live context: ${parts.join(" | ")}` : "",
++    memoryParts.length ? `Remembered about this user: ${memoryParts.join(" | ")}` : "",
+   ]
+     .filter(Boolean)
+     .join("\n");
+@@ -129,15 +326,81 @@ async function callGemini({ apiKey, model, systemPrompt, contents }) {
+       contents,
+       generationConfig: {
+         temperature: 0.75,
+-        maxOutputTokens: 280,
++        maxOutputTokens: 600,
++        responseMimeType: "application/json",
++        responseSchema: RESPONSE_SCHEMA,
+       },
+     }),
+-    signal: AbortSignal.timeout(12000),
++    signal: AbortSignal.timeout(15000),
+   });
+ 
+   return res;
+ }
+ 
++// Deterministic learning from the raw message (works even if AI memory is empty).
++function learnFromMessage(message) {
++  const text = message.toLowerCase();
++  const patch = { favoriteArtists: [], moods: [], language: "", notes: [] };
++  const likeMatch = message.match(
++    /(?:mujhe|i like|i love|mera favourite|my favourite|my favorite)\s+(.+?)\s+(?:pasand|favou?rite|achha lagta|accha lagta|best hai)/i
++  );
++  if (likeMatch) {
++    const fav = likeMatch[1].trim();
++    if (fav.length > 1 && fav.length < 40) patch.favoriteArtists.push(fav);
++  }
++  const moodWords = [
++    "sad", "romantic", "lofi", "party", "workout", "bhajan", "punjabi",
++    "90s", "retro", "acoustic", "chill",
++  ];
++  for (const mood of moodWords) {
++    if (new RegExp(`\\b${mood}\\b`).test(text)) patch.moods.push(mood);
++  }
++  if (/\bhindi\b/.test(text)) patch.language = "Hindi";
++  if (/\bpunjabi\b/.test(text)) patch.language = "Punjabi";
++  if (/\benglish\b/.test(text)) patch.language = "English";
++  return patch;
++}
++
++function buildSummary(profile, lastUserText) {
++  const bits = [];
++  if (profile.favoriteArtists.length) bits.push(`Pasand: ${profile.favoriteArtists.join(", ")}`);
++  if (profile.moods.length) bits.push(`Moods: ${profile.moods.join(", ")}`);
++  if (profile.language) bits.push(`Language: ${profile.language}`);
++  if (profile.lastMoodLabel) bits.push(`Last mood: ${profile.lastMoodLabel}`);
++  if (lastUserText) bits.push(`Last baat: ${cleanString(lastUserText, 120)}`);
++  return bits.join(" | ").slice(0, 1000);
++}
++
++// Memory is best-effort: if the DB is unavailable, chat must still work.
++async function loadMemorySafe(db, userId) {
++  if (!db || !userId) return { profile: { ...EMPTY_PROFILE }, summary: "", history: [] };
++  try {
++    const [memory, history] = await Promise.all([
++      getChatMemory(db, userId),
++      getRecentChatMessages(db, userId, MAX_HISTORY_ITEMS),
++    ]);
++    return { ...memory, history };
++  } catch (err) {
++    console.warn("[chat] memory load failed:", String(err?.message || err).slice(0, 200));
++    return { profile: { ...EMPTY_PROFILE }, summary: "", history: [] };
++  }
++}
++
++async function persistTurnSafe(db, userId, { userText, botText, profilePatch, summary }) {
++  if (!db || !userId) return;
++  try {
++    const current = await getChatMemory(db, userId);
++    const profile = mergeProfile(current.profile, profilePatch || {});
++    await saveChatMemory(db, userId, profile, summary ?? buildSummary(profile, userText));
++    await appendChatMessages(db, userId, [
++      { role: "user", text: userText },
++      { role: "bot", text: botText },
++    ]);
++  } catch (err) {
++    console.warn("[chat] memory save failed:", String(err?.message || err).slice(0, 200));
++  }
++}
++
+ export const sendChatMessage = async (c) => {
+   const apiKey = String(c.env?.GEMINI_API_KEY || "").trim();
+   if (!apiKey) {
+@@ -175,12 +438,21 @@ export const sendChatMessage = async (c) => {
+     return c.json({ success: false, message: "message is required" }, 400);
+   }
+ 
++  const db = c.env?.music_db;
++  const memory = await loadMemorySafe(db, user?.id);
++
+   const primaryModel = String(c.env?.GEMINI_MODEL || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+-  const systemPrompt = buildSystemPrompt({
+-    ...(data.context && typeof data.context === "object" ? data.context : {}),
+-    firstName: user?.name ? String(user.name).split(" ")[0] : "",
+-  });
+-  const contents = buildGeminiContents(data.history, message);
++  const systemPrompt = buildSystemPrompt(
++    {
++      ...(data.context && typeof data.context === "object" ? data.context : {}),
++      firstName: user?.name ? String(user.name).split(" ")[0] : "",
++    },
++    memory
++  );
++  // Prefer server-side history (survives refresh/devices); fall back to
++  // whatever the client sent for users with no stored turns yet.
++  const history = memory.history.length ? memory.history : data.history;
++  const contents = buildGeminiContents(history, message);
+ 
+   try {
+     let res = await callGemini({ apiKey, model: primaryModel, systemPrompt, contents });
+@@ -225,11 +497,24 @@ export const sendChatMessage = async (c) => {
+ 
+     const payload = await res.json();
+     const parts = payload?.candidates?.[0]?.content?.parts || [];
+-    const reply = parts
++    const rawText = parts
+       .map((p) => (typeof p?.text === "string" ? p.text : ""))
+       .join("")
+       .trim();
+ 
++    // Structured JSON expected; plain text still works as a reply-only answer.
++    let reply = "";
++    let actions = [];
++    let aiMemory = {};
++    try {
++      const parsed = JSON.parse(rawText);
++      reply = cleanString(parsed?.reply, 1500);
++      actions = validateActions(normalizeRawActions(parsed?.actions));
++      aiMemory = parsed?.memory && typeof parsed.memory === "object" ? parsed.memory : {};
++    } catch {
++      reply = rawText;
++    }
++
+     if (!reply) {
+       return c.json(
+         {
+@@ -241,8 +526,30 @@ export const sendChatMessage = async (c) => {
+       );
+     }
+ 
++    const learned = learnFromMessage(message);
++    const profilePatch = mergeProfile(learned, {
++      favoriteArtists: cleanStringArray(aiMemory.favoriteArtists, 5, 60),
++      moods: cleanStringArray(aiMemory.moods, 5, 30),
++      language: cleanString(aiMemory.language, 24),
++      notes: cleanStringArray(aiMemory.notes, 3, 120),
++    });
++    // Remember the last queue the AI started, for follow-ups like "aur".
++    const queueAction = actions.find((a) => a.type === "mood_queue" || a.type === "play_query");
++    if (queueAction) {
++      profilePatch.lastQuery = queueAction.query;
++      if (queueAction.type === "mood_queue") {
++        profilePatch.lastMoodLabel = queueAction.label;
++        profilePatch.lastMoodQuery = queueAction.query;
++      }
++    }
++    await persistTurnSafe(db, user?.id, {
++      userText: message,
++      botText: reply,
++      profilePatch,
++    });
++
+     c.header("Cache-Control", "no-store");
+-    return c.json({ success: true, reply });
++    return c.json({ success: true, reply, actions });
+   } catch (err) {
+     const isTimeout = err?.name === "TimeoutError" || err?.name === "AbortError";
+     return c.json(
+@@ -255,3 +562,69 @@ export const sendChatMessage = async (c) => {
+     );
+   }
+ };
++
++// GET /api/chat/memory — restore chat + learned profile on app open.
++export const getChatMemoryHandler = async (c) => {
++  const user = c.get("user");
++  const db = c.env?.music_db;
++  if (!db || !user?.id) {
++    return c.json({ success: true, profile: { ...EMPTY_PROFILE }, summary: "", messages: [] });
++  }
++  try {
++    const [memory, messages] = await Promise.all([
++      getChatMemory(db, user.id),
++      getRecentChatMessages(db, user.id, 30),
++    ]);
++    c.header("Cache-Control", "no-store");
++    return c.json({
++      success: true,
++      profile: memory.profile,
++      summary: memory.summary,
++      messages,
++    });
++  } catch (err) {
++    console.warn("[chat] memory fetch failed:", String(err?.message || err).slice(0, 200));
++    return c.json({ success: true, profile: { ...EMPTY_PROFILE }, summary: "", messages: [] });
++  }
++};
++
++// POST /api/chat/log — persist a local (rule-engine) exchange so automation
++// chats also survive refresh and feed the context memory. No AI involved.
++export const logChatExchange = async (c) => {
++  const user = c.get("user");
++  const { data, errorResponse } = await readJsonBody(c);
++  if (errorResponse) return errorResponse;
++
++  const userText = cleanString(data.userText, MAX_MESSAGE_CHARS);
++  const botText = cleanString(data.botText, 1500);
++  if (!userText || !botText) {
++    return c.json({ success: false, message: "userText and botText are required" }, 400);
++  }
++
++  const profilePatch = learnFromMessage(userText);
++  if (data.lastMood && typeof data.lastMood === "object") {
++    profilePatch.lastMoodLabel = cleanString(data.lastMood.label, 60);
++    profilePatch.lastMoodQuery = cleanString(data.lastMood.query, 120);
++  }
++  await persistTurnSafe(c.env?.music_db, user?.id, {
++    userText,
++    botText,
++    profilePatch,
++  });
++  return c.json({ success: true });
++};
++
++// DELETE /api/chat/memory — user clears SpodBot memory (privacy control).
++export const deleteChatMemoryHandler = async (c) => {
++  const user = c.get("user");
++  const db = c.env?.music_db;
++  if (db && user?.id) {
++    try {
++      await clearChatMemory(db, user.id);
++    } catch (err) {
++      console.warn("[chat] memory clear failed:", String(err?.message || err).slice(0, 200));
++      return c.json({ success: false, message: "Memory clear nahi ho payi" }, 500);
++    }
++  }
++  return c.json({ success: true });
++};
+diff --git a/backend/src/middleware/auth.js b/backend/src/middleware/auth.js
+index 9ac0085..edb7eb2 100644
+--- a/backend/src/middleware/auth.js
++++ b/backend/src/middleware/auth.js
+@@ -98,6 +98,7 @@ export const authMiddleware = async (c, next) => {
+       id: user.id,
+       publicId: user.public_id,
+       email: user.email,
++      name: user.name || "",
+       role: user.role || "user",
+     });
+ 
+diff --git a/backend/src/repositories/chat.repository.js b/backend/src/repositories/chat.repository.js
+new file mode 100644
+index 0000000..3f66468
+--- /dev/null
++++ b/backend/src/repositories/chat.repository.js
+@@ -0,0 +1,193 @@
++// SpodBot persistent context memory storage.
++// Works on both runtimes: Cloudflare D1 binding and the Node SQLite shim
++// in server.node.js (both expose prepare().bind().first()/all()/run()).
++
++const MAX_STORED_MESSAGES = 200;
++
++export const EMPTY_PROFILE = {
++  favoriteArtists: [],
++  moods: [],
++  language: "",
++  lastMoodLabel: "",
++  lastMoodQuery: "",
++  lastQuery: "",
++  notes: [],
++};
++
++let ensurePromise = null;
++
++// Lazily create tables so existing D1 databases work without a manual
++// migration step; server.node.js also loads database/chat_memory.sql.
++export function ensureChatTables(db) {
++  if (!db) return Promise.resolve(false);
++  if (!ensurePromise) {
++    ensurePromise = (async () => {
++      await db
++        .prepare(
++          `CREATE TABLE IF NOT EXISTS chat_memory (
++             user_id INTEGER PRIMARY KEY,
++             profile_json TEXT NOT NULL DEFAULT '{}',
++             summary TEXT NOT NULL DEFAULT '',
++             updated_at INTEGER NOT NULL
++           )`
++        )
++        .run();
++      await db
++        .prepare(
++          `CREATE TABLE IF NOT EXISTS chat_messages (
++             id INTEGER PRIMARY KEY AUTOINCREMENT,
++             user_id INTEGER NOT NULL,
++             role TEXT NOT NULL CHECK(role IN ('user', 'bot')),
++             text TEXT NOT NULL,
++             created_at INTEGER NOT NULL
++           )`
++        )
++        .run();
++      await db
++        .prepare(
++          `CREATE INDEX IF NOT EXISTS idx_chat_messages_user
++           ON chat_messages(user_id, id DESC)`
++        )
++        .run();
++      return true;
++    })().catch((err) => {
++      ensurePromise = null; // allow retry on next request
++      throw err;
++    });
++  }
++  return ensurePromise;
++}
++
++function sanitizeStringList(value, maxItems, maxLen) {
++  if (!Array.isArray(value)) return [];
++  const out = [];
++  for (const item of value) {
++    const s = String(item || "").trim().slice(0, maxLen);
++    if (s && !out.some((x) => x.toLowerCase() === s.toLowerCase())) out.push(s);
++    if (out.length >= maxItems) break;
++  }
++  return out;
++}
++
++export function sanitizeProfile(raw) {
++  const p = raw && typeof raw === "object" ? raw : {};
++  return {
++    favoriteArtists: sanitizeStringList(p.favoriteArtists, 10, 60),
++    moods: sanitizeStringList(p.moods, 8, 30),
++    language: String(p.language || "").trim().slice(0, 24),
++    lastMoodLabel: String(p.lastMoodLabel || "").trim().slice(0, 60),
++    lastMoodQuery: String(p.lastMoodQuery || "").trim().slice(0, 120),
++    lastQuery: String(p.lastQuery || "").trim().slice(0, 120),
++    notes: sanitizeStringList(p.notes, 8, 120),
++  };
++}
++
++// Merge learned facts into the stored profile (newest wins, capped lists).
++export function mergeProfile(current, patch) {
++  const base = sanitizeProfile(current);
++  const add = sanitizeProfile(patch);
++  const mergeList = (a, b, cap) => {
++    const out = [...a];
++    for (const item of b) {
++      if (!out.some((x) => x.toLowerCase() === item.toLowerCase())) out.push(item);
++    }
++    return out.slice(-cap);
++  };
++  return {
++    favoriteArtists: mergeList(base.favoriteArtists, add.favoriteArtists, 10),
++    moods: mergeList(base.moods, add.moods, 8),
++    language: add.language || base.language,
++    lastMoodLabel: add.lastMoodLabel || base.lastMoodLabel,
++    lastMoodQuery: add.lastMoodQuery || base.lastMoodQuery,
++    lastQuery: add.lastQuery || base.lastQuery,
++    notes: mergeList(base.notes, add.notes, 8),
++  };
++}
++
++export async function getChatMemory(db, userId) {
++  await ensureChatTables(db);
++  const row = await db
++    .prepare(`SELECT profile_json, summary, updated_at FROM chat_memory WHERE user_id = ?`)
++    .bind(userId)
++    .first();
++  if (!row) return { profile: { ...EMPTY_PROFILE }, summary: "", updatedAt: null };
++  let profile = { ...EMPTY_PROFILE };
++  try {
++    profile = sanitizeProfile(JSON.parse(row.profile_json || "{}"));
++  } catch {
++    // Corrupt JSON should never break chat — fall back to empty profile.
++  }
++  return {
++    profile,
++    summary: String(row.summary || "").slice(0, 1000),
++    updatedAt: row.updated_at || null,
++  };
++}
++
++export async function saveChatMemory(db, userId, profile, summary) {
++  await ensureChatTables(db);
++  await db
++    .prepare(
++      `INSERT INTO chat_memory (user_id, profile_json, summary, updated_at)
++       VALUES (?, ?, ?, ?)
++       ON CONFLICT(user_id) DO UPDATE SET
++         profile_json = excluded.profile_json,
++         summary = excluded.summary,
++         updated_at = excluded.updated_at`
++    )
++    .bind(
++      userId,
++      JSON.stringify(sanitizeProfile(profile)),
++      String(summary || "").slice(0, 1000),
++      Date.now()
++    )
++    .run();
++}
++
++export async function appendChatMessages(db, userId, messages) {
++  const clean = (Array.isArray(messages) ? messages : [])
++    .filter((m) => m && (m.role === "user" || m.role === "bot") && String(m.text || "").trim())
++    .map((m) => ({ role: m.role, text: String(m.text).trim().slice(0, 1000) }));
++  if (!clean.length) return;
++  await ensureChatTables(db);
++  const now = Date.now();
++  for (const m of clean) {
++    await db
++      .prepare(
++        `INSERT INTO chat_messages (user_id, role, text, created_at) VALUES (?, ?, ?, ?)`
++      )
++      .bind(userId, m.role, m.text, now)
++      .run();
++  }
++  // Prune old turns so the table stays small per user.
++  await db
++    .prepare(
++      `DELETE FROM chat_messages
++       WHERE user_id = ? AND id NOT IN (
++         SELECT id FROM chat_messages WHERE user_id = ? ORDER BY id DESC LIMIT ?
++       )`
++    )
++    .bind(userId, userId, MAX_STORED_MESSAGES)
++    .run();
++}
++
++// Oldest-first list of the most recent turns, ready for Gemini contents.
++export async function getRecentChatMessages(db, userId, limit = 12) {
++  await ensureChatTables(db);
++  const { results } = await db
++    .prepare(
++      `SELECT role, text, created_at FROM chat_messages
++       WHERE user_id = ? ORDER BY id DESC LIMIT ?`
++    )
++    .bind(userId, Math.max(1, Math.min(50, Number(limit) || 12)))
++    .all();
++  return (results || [])
++    .reverse()
++    .map((r) => ({ role: r.role, text: r.text, createdAt: r.created_at }));
++}
++
++export async function clearChatMemory(db, userId) {
++  await ensureChatTables(db);
++  await db.prepare(`DELETE FROM chat_messages WHERE user_id = ?`).bind(userId).run();
++  await db.prepare(`DELETE FROM chat_memory WHERE user_id = ?`).bind(userId).run();
++}
+diff --git a/backend/src/routes/chat.routes.js b/backend/src/routes/chat.routes.js
+index 1068bd4..334d138 100644
+--- a/backend/src/routes/chat.routes.js
++++ b/backend/src/routes/chat.routes.js
+@@ -1,10 +1,18 @@
+ import { Hono } from "hono";
+ import { authMiddleware } from "../middleware/auth.js";
+-import { sendChatMessage } from "../controllers/chat.controller.js";
++import {
++  sendChatMessage,
++  getChatMemoryHandler,
++  logChatExchange,
++  deleteChatMemoryHandler,
++} from "../controllers/chat.controller.js";
+ 
+ const chat = new Hono();
+ 
+ chat.use("*", authMiddleware);
+ chat.post("/", sendChatMessage);
++chat.get("/memory", getChatMemoryHandler);
++chat.post("/log", logChatExchange);
++chat.delete("/memory", deleteChatMemoryHandler);
+ 
+ export default chat;
+diff --git a/frontend/src/components/SpodcastChatbot.jsx b/frontend/src/components/SpodcastChatbot.jsx
+index 57f6371..feee1f3 100644
+--- a/frontend/src/components/SpodcastChatbot.jsx
++++ b/frontend/src/components/SpodcastChatbot.jsx
+@@ -49,7 +49,8 @@ function createWelcomeMessage(firstName = "") {
+   };
+ }
+ 
+-// Chat stays strictly in React memory — nothing written to localStorage or sessionStorage
++// Chat history + learned context persist server-side per user
++// (GET/POST/DELETE /api/chat/memory) — nothing in localStorage/sessionStorage.
+ 
+ function renderBoldText(text) {
+   const parts = String(text || "").split(/(\*\*[^*]+\*\*)/g);
+@@ -89,6 +90,10 @@ export default function SpodcastChatbot() {
+   const [lastMood, setLastMood] = useState({ label: "", query: "" });
+   const bottomRef = useRef(null);
+   const inputRef = useRef(null);
++  const memoryLoadedRef = useRef(false);
++  // Tracks the in-flight exchange so local (rule-engine) chats can be
++  // persisted via /api/chat/log; AI exchanges are saved by the backend.
++  const exchangeRef = useRef(null);
+ 
+   const {
+     currentSong,
+@@ -126,7 +131,12 @@ export default function SpodcastChatbot() {
+   const { likedSongs, library, toggleLike, isLiked } = useLibrary();
+   const { activity } = useActivity();
+   const { recentPlayed } = useRecent();
+-  const { playlists: customPlaylists, openCreatePlaylistModal } = useUserPlaylists();
++  const {
++    playlists: customPlaylists,
++    openCreatePlaylistModal,
++    createPlaylist,
++    addSongToPlaylist,
++  } = useUserPlaylists();
+   const { recentSearches, updateSetting } = useSettings();
+ 
+   const wrappedStats = useMemo(
+@@ -179,6 +189,9 @@ export default function SpodcastChatbot() {
+   }, [open]);
+ 
+   const pushBot = (payload) => {
++    if (exchangeRef.current && payload?.text) {
++      exchangeRef.current.botText = payload.text;
++    }
+     setMessages((prev) => [
+       ...prev.slice(-29),
+       {
+@@ -197,7 +210,67 @@ export default function SpodcastChatbot() {
+     return Array.isArray(data?.data?.results) ? data.data.results : [];
+   };
+ 
+-  // Call backend Gemini proxy (API key stays strictly on VPS .env); returns { ok, reply?, code?, message? }
++  const chatAuthHeaders = () => {
++    const token = localStorage.getItem("token");
++    return token ? { Authorization: `Bearer ${token}` } : null;
++  };
++
++  // Restore persistent memory once: past turns + last mood, so SpodBot
++  // picks up where the user left off (refresh / new device included).
++  useEffect(() => {
++    if (memoryLoadedRef.current || !API_URL2) return;
++    const headers = chatAuthHeaders();
++    if (!headers) return;
++    memoryLoadedRef.current = true;
++    (async () => {
++      try {
++        const res = await fetch(`${API_URL2}/api/chat/memory`, { headers });
++        const data = await res.json().catch(() => null);
++        if (!res.ok || !data?.success) return;
++        if (data.profile?.lastMoodQuery) {
++          setLastMood({
++            label: data.profile.lastMoodLabel || "",
++            query: data.profile.lastMoodQuery,
++          });
++        }
++        const restored = (Array.isArray(data.messages) ? data.messages : [])
++          .filter((m) => m?.text && (m.role === "user" || m.role === "bot"))
++          .slice(-30)
++          .map((m, i) => ({
++            id: `mem-${i}-${m.createdAt || i}`,
++            role: m.role,
++            text: m.text,
++            ts: m.createdAt || Date.now(),
++          }));
++        if (restored.length) {
++          setMessages((prev) =>
++            prev.length <= 1 ? [...restored, createWelcomeMessage(firstName)] : prev
++          );
++        }
++      } catch {
++        // Memory restore is best-effort; chat works without it.
++      }
++    })();
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [user?.id]);
++
++  // Persist a local rule-engine exchange (AI exchanges are saved server-side).
++  const logExchange = (userText, botText) => {
++    if (!API_URL2 || !userText || !botText) return;
++    const headers = chatAuthHeaders();
++    if (!headers) return;
++    fetch(`${API_URL2}/api/chat/log`, {
++      method: "POST",
++      headers: { "Content-Type": "application/json", ...headers },
++      body: JSON.stringify({
++        userText,
++        botText,
++        lastMood: lastMood.query ? lastMood : undefined,
++      }),
++    }).catch(() => {});
++  };
++
++  // Call backend Gemini proxy (API key stays strictly on VPS .env); returns { ok, reply?, actions?, code?, message? }
+   const askGeminiProxy = async (userText, currentMessages) => {
+     const token = localStorage.getItem("token");
+     if (!token || !API_URL2) return { ok: false, code: "AI_NOT_CONFIGURED" };
+@@ -228,13 +301,33 @@ export default function SpodcastChatbot() {
+             eqPreset,
+             topSong: wrappedStats.topSong?.title || "",
+             likedCount: wrappedStats.librarySummary.likedCount,
++            recentSongs: (recentPlayed || [])
++              .slice(0, 5)
++              .map((r) => r.title || r.name || "")
++              .filter(Boolean),
++            topArtists: (wrappedStats.topArtists || []).map((a) => a.name).filter(Boolean),
++            playlistNames: (customPlaylists || []).map((p) => p.name).filter(Boolean).slice(0, 6),
++            recentSearches: (recentSearches || []).slice(0, 5),
++            queueNext: (playlistSongs || [])
++              .slice(0, 3)
++              .map((s) => getSongTitle(s))
++              .filter(Boolean),
++            localTime: new Date().toLocaleString("en-IN", {
++              weekday: "short",
++              hour: "numeric",
++              minute: "2-digit",
++            }),
+           },
+         }),
+         signal: controller.signal,
+       });
+       const data = await res.json().catch(() => null);
+       if (res.ok && data?.success && data.reply) {
+-        return { ok: true, reply: data.reply };
++        return {
++          ok: true,
++          reply: data.reply,
++          actions: Array.isArray(data.actions) ? data.actions : [],
++        };
+       }
+       return { ok: false, code: data?.code || `HTTP_${res.status}`, message: data?.message };
+     } catch {
+@@ -308,6 +401,127 @@ export default function SpodcastChatbot() {
+     }
+   };
+ 
++  // Execute whitelist-validated AI actions through existing app functions.
++  // Returns optional song cards to attach to the bot reply message.
++  const executeAiActions = async (actions) => {
++    let songCards = null;
++    for (const action of actions || []) {
++      try {
++        switch (action.type) {
++          case "play_query":
++          case "mood_queue": {
++            const songs = await fetchSongs(action.query, 6);
++            if (songs.length) {
++              if (action.type === "mood_queue") {
++                setLastMood({ label: action.label || "Vibe", query: action.query });
++                setLastTopic("mood");
++              }
++              playTrackFromBot(songs[0], songs);
++              songCards = {
++                songs: songs.slice(0, 4),
++                queueLabel: `Play all · ${songs.length} songs`,
++              };
++            }
++            break;
++          }
++          case "create_playlist": {
++            const songs = await fetchSongs(action.query, 8);
++            if (songs.length && createPlaylist) {
++              const created = await createPlaylist({
++                name: action.name || "SpodBot Playlist",
++                initialSong: songs[0],
++              });
++              if (created?.id && addSongToPlaylist) {
++                for (const song of songs.slice(1)) {
++                  await addSongToPlaylist(created.id, song);
++                }
++              }
++              songCards = { songs: songs.slice(0, 4), queueLabel: "Play all" };
++            }
++            break;
++          }
++          case "pause":
++            if (currentSong && isPlaying) togglePlayPause();
++            break;
++          case "resume":
++            if (currentSong && !isPlaying) togglePlayPause();
++            break;
++          case "next":
++            playNext();
++            break;
++          case "prev":
++            playPrevious();
++            break;
++          case "shuffle": {
++            const target = action.value === null || action.value === undefined
++              ? !isShuffle
++              : action.value;
++            if (target !== isShuffle) toggleShuffle();
++            break;
++          }
++          case "repeat":
++            if (action.mode === "cycle") cycleRepeat();
++            else updateSetting("repeatMode", action.mode);
++            break;
++          case "volume":
++            setVolume(action.value);
++            break;
++          case "volume_delta":
++            setVolume(Math.max(0, Math.min(100, volume + action.value)));
++            break;
++          case "mute":
++            if (action.value !== isMuted) toggleMute();
++            break;
++          case "like_current":
++            if (currentSong && !isLiked(currentSong.id)) toggleLike(currentSong);
++            break;
++          case "play_liked": {
++            if (likedSongs.length) {
++              const normalized = likedSongs.map((s) => ({
++                ...s,
++                id: String(s.song_id || s.id),
++                name: s.name || s.title || "",
++              }));
++              setPlaylistSongs(normalized);
++              playSong(normalized[0].id, normalized, true);
++            }
++            break;
++          }
++          case "clear_queue":
++            clearQueue();
++            break;
++          case "sleep_timer":
++            if (action.mode === "cancel") cancelSleepTimer();
++            else if (action.mode === "track") startSleepTimer("track");
++            else if (action.minutes) startSleepTimer(action.minutes);
++            break;
++          case "slowed_reverb":
++            applySlowedReverbPreset(action.preset);
++            break;
++          case "eq_preset":
++            applyEqPreset(action.preset);
++            break;
++          case "crossfade":
++            setCrossfadeSec(action.seconds);
++            break;
++          case "navigate":
++            setOpen(false);
++            navigate(action.path);
++            break;
++          case "open_settings":
++            setOpen(false);
++            navigate(action.tab === "playback" ? "/settings" : `/settings?tab=${action.tab}`);
++            break;
++          default:
++            break;
++        }
++      } catch {
++        // One failed action should not block the rest or the reply.
++      }
++    }
++    return songCards;
++  };
++
+   const handleSend = async (rawText) => {
+     const text = String(rawText ?? input).trim();
+     if (!text || busy) return;
+@@ -321,6 +535,7 @@ export default function SpodcastChatbot() {
+     };
+     const nextHistory = [...messages.slice(-29), userMsg];
+     setMessages(nextHistory);
++    exchangeRef.current = { userText: text, botText: "", aiSaved: false };
+ 
+     const intent = parseChatbotIntent(text, {
+       pendingAction,
+@@ -366,11 +581,15 @@ export default function SpodcastChatbot() {
+             const ai = await askGeminiProxy(text, messages);
+             setBusy(false);
+             if (ai.ok) {
++              if (exchangeRef.current) exchangeRef.current.aiSaved = true;
+               if (localRes.lastTopic) setLastTopic(localRes.lastTopic);
++              if (localRes.pendingAction) setPendingAction(localRes.pendingAction);
++              const songCards = await executeAiActions(ai.actions);
+               pushBot({
+                 text: ai.reply,
+                 chips: localRes.chips?.slice(0, 3),
+                 actions: localRes.actions,
++                ...(songCards || {}),
+               });
+               return;
+             }
+@@ -687,7 +906,9 @@ export default function SpodcastChatbot() {
+           const ai = await askGeminiProxy(text, messages);
+           setBusy(false);
+           if (ai.ok) {
+-            pushBot({ text: ai.reply });
++            if (exchangeRef.current) exchangeRef.current.aiSaved = true;
++            const songCards = await executeAiActions(ai.actions);
++            pushBot({ text: ai.reply, ...(songCards || {}) });
+             return;
+           }
+           if (ai.code === "RATE_LIMITED" || ai.code === "UPSTREAM_RATE_LIMITED") {
+@@ -710,13 +931,25 @@ export default function SpodcastChatbot() {
+     } catch {
+       setBusy(false);
+       pushBot({ text: "Network slow lag raha hai — ek second baad try karo." });
++    } finally {
++      const exchange = exchangeRef.current;
++      exchangeRef.current = null;
++      if (exchange && !exchange.aiSaved && exchange.botText) {
++        logExchange(exchange.userText, exchange.botText);
++      }
+     }
+   };
+ 
+   const clearChat = () => {
+     setPendingAction(null);
+     setLastTopic(null);
++    setLastMood({ label: "", query: "" });
+     setMessages([createWelcomeMessage(firstName)]);
++    // New chat also wipes server-side memory (privacy control).
++    const headers = chatAuthHeaders();
++    if (API_URL2 && headers) {
++      fetch(`${API_URL2}/api/chat/memory`, { method: "DELETE", headers }).catch(() => {});
++    }
+   };
+ 
+   // Only show quick chips on the LATEST bot message so chat stays clean & breathable!

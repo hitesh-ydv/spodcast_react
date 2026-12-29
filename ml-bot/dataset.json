@@ -1,0 +1,166 @@
+{
+  "intents": {
+    "greeting": [
+      "hi", "hello", "hey", "hlo", "hii", "namaste", "yo", "sup", "hola", "namaskar",
+      "good morning", "gm", "good evening", "good afternoon", "hello buddy", "hey spodbot",
+      "kya haal hai", "kaise ho", "how are you", "sab badiya", "sab theek hai", "kya chal raha hai",
+      "whats up", "aur batao", "kaisa hai bhai", "tu kaisa hai", "kya scene hai", "all good"
+    ],
+    "identity_help": [
+      "tum kaun ho", "who are you", "tera naam kya hai", "what is your name", "kisne banaya tumhe",
+      "who made you", "kya tum ai ho", "are you a bot", "what are you", "spodbot kaun hai",
+      "help", "commands", "what can you do", "kya kar sakte ho", "kya kr skte ho", "features batao",
+      "spodcast kaise use kare", "app kaise use karu", "bot kaise use kare", "show help", "help me",
+      "apne baare me batao", "kaise kaam karte ho", "list commands"
+    ],
+    "thanks_bye": [
+      "thanks", "thank you", "thx", "ty", "shukriya", "dhanyawad", "bohot badhiya", "mast hai",
+      "awesome", "amazing", "great job", "nice one", "perfect", "badhiya kaam",
+      "bye", "goodbye", "alvida", "tata", "see you", "chalta hoon", "chalti hoon",
+      "good night", "gn", "shubh ratri", "milte hain", "baad me milte hain"
+    ],
+    "mood_talk": [
+      "mood off hai", "mood kharab hai", "tension ho rahi hai", "stressed out", "breakup ho gaya",
+      "dil toot gaya", "feeling low", "upset hoon", "bura lag raha hai", "akela feel ho raha",
+      "lonely today", "ro raha hoon", "depressed feel", "anxious lag raha", "bahut stress hai",
+      "bore ho raha hoon", "bored", "boring lag raha", "kuch karne ko nahi", "timepass nahi ho raha",
+      "thak gaya hoon", "neend aa rahi hai", "sleepy", "bahut tired hoon", "exhausted",
+      "so jana hai", "aaj lamba din tha", "thakan lag rahi hai", "very sleepy",
+      "aaj bahut khush hoon", "great day", "excited hoon", "mazaa aa gaya", "feeling happy"
+    ],
+    "entertainment": [
+      "joke sunao", "ek joke batao", "tell me a joke", "chutkula sunao", "hasao mujhe",
+      "something funny", "comedy sunao", "funny line bolo", "koi joke maro", "make me laugh",
+      "shayari sunao", "ek sher sunao", "shayari likho", "romantic shayari", "sad shayari",
+      "poetry sunao", "kuch lines bolo", "ek shayari", "tell me a shayari", "hindi poem",
+      "music fact batao", "fun fact sunao", "trivia batao"
+    ],
+    "playback_pause": [
+      "pause", "stop", "ruk jao", "roko", "band karo", "gaana roko", "pause music",
+      "stop playback", "hold on", "ruko", "pause song", "pause karo", "music band karo",
+      "gana stop karo", "thodi der roko", "pause kar do", "stop song", "band kr de"
+    ],
+    "playback_resume": [
+      "resume", "continue", "unpause", "chalu karo", "phir se bajao", "play again",
+      "continue playing", "resume song", "resume music", "gaana chalu karo", "wapas play karo",
+      "phir se chalao", "continue song", "play continue", "start again", "resum karo"
+    ],
+    "playback_next": [
+      "next", "skip", "agla", "agla gana", "next song", "skip this", "change song",
+      "aage badhao", "doosra song", "dusra gana", "skip track", "next track", "ye hatao next",
+      "agla lagao", "skip song", "change track", "next please", "dusra chalao"
+    ],
+    "playback_prev": [
+      "previous", "prev", "pichla", "pichla gana", "last song", "go back", "previous track",
+      "peeche jao", "pichla song bajao", "back song", "prev track", "pehle wala gana",
+      "pichla chalao", "previous please", "go to previous", "last track"
+    ],
+    "like_song": [
+      "like this song", "ye gana like karo", "heart this", "add to liked", "save this song",
+      "favorite this", "pasand aaya ye song", "like current", "is gane ko like kar do", "dil de do",
+      "like song", "heart current song", "save current track", "ye song favourite hai",
+      "like kar do", "add song to likes"
+    ],
+    "now_playing": [
+      "kaunsa gana chal raha hai", "what song is playing", "now playing", "current song",
+      "ye kaunsa song hai", "konsa gaana hai", "playing right now", "song name batao",
+      "kaun ga raha hai", "which song is this", "current track name", "abhi kya baj raha hai",
+      "ye track kaun sa hai", "song info"
+    ],
+    "play_liked": [
+      "play liked songs", "liked songs lagao", "mere liked songs chalao", "favorites play karo",
+      "play my likes", "liked bajao", "dil wale songs lagao", "liked playlist play",
+      "my favorite songs", "liked queue lagao", "liked gaane chalao", "play favorites"
+    ],
+    "play_song": [
+      "play kesariya", "kesariya lagao", "tum hi ho bajao", "apna bana le sunao", "play arijit singh",
+      "diljit dosanjh ke songs lagao", "search atif aslam", "chala do brown munde", "play shape of you",
+      "heeriye play karo", "play blinding lights", "chaleya lagao", "play raataan lambiyan",
+      "atif aslam search karo", "find shreya ghoshal songs", "play karan aujla", "search kk songs",
+      "bajao satranga", "play tauba tauba", "chala do husn", "anuv jain songs lagao", "play pasoori",
+      "gaana bajao kesariya", "find song tum se hi", "play arjit singh track"
+    ],
+    "mood_sad_romantic": [
+      "sad songs lagao", "sad vibes", "dukhi gaane", "heartbreak songs", "bewafa songs play karo",
+      "broken heart music", "sad hindi songs", "emotional songs lagao", "dard bhare gaane",
+      "tanha mood songs", "sad playlist", "romantic songs lagao", "love songs", "pyaar wale gaane",
+      "ishq songs", "couple vibe music", "romantic hindi", "date night songs", "romntic gane",
+      "pyar bhare songs", "soft romantic", "heartbreak romantic mix", "emotional love songs"
+    ],
+    "mood_energy": [
+      "party songs lagao", "dance hits", "club music", "dj wale gaane", "bhangra hits",
+      "nachne wale songs", "party vibes", "full dj mode", "bollywood dance", "party playlist",
+      "gym songs lagao", "workout music", "workout vibes", "running songs", "pump up music",
+      "energetic songs", "fitness playlist", "gym motivation songs", "beast mode music", "cardio beats",
+      "punjabi hits", "punjabi songs lagao", "latest punjabi", "punjabi party", "new punjabi tracks"
+    ],
+    "mood_chill_focus": [
+      "lofi chill lagao", "lo-fi beats", "chill vibes", "sukoon wale gaane", "calm music",
+      "relaxing songs", "peaceful tracks", "late night chill", "soft lofi hindi", "shaant music",
+      "baarish wale chill songs", "rainy mood music", "barish songs", "study music lagao",
+      "focus beats", "coding music", "padhai ke liye songs", "instrumental beats", "concentration music",
+      "deep work playlist", "study lofi", "work mode music", "90s songs lagao", "retro classics",
+      "purane gaane", "old bollywood", "kishore kumar classics", "kumar sanu hits"
+    ],
+    "slowed_reverb": [
+      "slowed reverb on", "slowed and reverb", "slwd rvrb on", "reverb on karo", "deep slowed lagao",
+      "hall reverb on", "nightcore on", "slowed mode chalu karo", "enable slowed reverb",
+      "thoda reverb daalo", "dreamy reverb on", "slow mo reverb", "slowed kr do", "reverb lagao",
+      "slowed reverb off", "reverb band karo", "fx off", "normal speed", "disable slowed reverb",
+      "reverb hatao", "slowed hata do", "reset speed", "audio fx band", "stop reverb",
+      "slwd rvrb", "rebrb on", "slowed reverb"
+    ],
+    "eq_preset": [
+      "bass boost", "bass badhao", "bass boost on", "vocal eq", "club eq", "lofi eq",
+      "eq flat", "eq off", "equalizer band karo", "open equalizer", "equalizer kholo",
+      "zyada bass", "bass boost laga do", "eq preset change", "equalizer set karo",
+      "bass km karo", "vocal boost", "audio eq", "5 band equalizer"
+    ],
+    "crossfade_set": [
+      "crossfade 6s", "crossfade 8 seconds", "crossfade on", "crossfade off", "crossfade band karo",
+      "mixing 5s", "apple music crossfade", "fade 4s", "preview mix", "mix test karo",
+      "crossfade 10s", "crossfade 0", "smooth mixing on", "crossfade settings",
+      "crossfade 12 sec", "mix preview chalao", "fade off"
+    ],
+    "sleep_timer": [
+      "sleep timer 30m", "30 min sleep timer", "15 min baad band karna", "45 minute timer",
+      "60m sleep timer", "end of track timer", "gaana khatam hote hi band", "sleep timer lagao",
+      "set timer 20 minutes", "raat me 30m baad off", "sleep 25m", "sleep timer off",
+      "cancel sleep timer", "timer band karo", "timer hatao", "sleep cancel",
+      "stop timer", "clear sleep timer", "timer off kr do", "30m timer", "15m timer"
+    ],
+    "volume_control": [
+      "volume 50", "volume 80", "awaaz kam karo", "awaaz badhao", "volume up", "volume down",
+      "mute", "unmute", "sound full karo", "vol 30", "awaz dheere", "tez karo awaaz",
+      "silent kar do", "max volume", "chup karo", "volume 40", "awaz 70",
+      "volume kam kro", "sound kam karo", "volume 100", "awaaz full"
+    ],
+    "wrapped_stats": [
+      "wrapped dikhao", "mera top song kya hai", "top artists batao", "listening stats",
+      "open wrapped", "spodcast wrapped", "recap dikhao", "kitna suna maine", "most played song",
+      "peak listening hour", "mere stats batao", "top 5 songs", "mera wrapped",
+      "most played artist", "wrapped kholo", "yearly recap"
+    ],
+    "app_actions": [
+      "playlist banao", "create playlist", "new playlist", "ek nayi playlist banani hai",
+      "playlist create karo", "naya playlist banao", "make a playlist", "custom playlist banao",
+      "queue me kya hai", "show queue", "next kya hai", "aage kaunsa gana hai",
+      "upcoming songs", "queue dikhao", "kitne songs queue me", "clear queue", "queue saaf karo",
+      "open settings", "settings kholo", "shortcuts dikhao", "keyboard shortcuts",
+      "pwa install", "app install kaise kare", "open library", "library kholo",
+      "my library", "my playlists", "library stats", "kitne liked songs hai",
+      "listening room kaise use kare", "listen together", "dost ke saath sunna hai",
+      "room code kaise banaye", "friends ke saath music", "visualizer off", "canvas off"
+    ],
+    "general_chat": [
+      "why is the sky blue", "cricket match ka score kya hai", "who is the prime minister of india",
+      "python me loop kaise likhte hain", "aaj ka weather kaisa hai", "mujhe exam ke liye tip do",
+      "life me kya karna chahiye", "crush ko kya message bheju", "best phone under 20000",
+      "html aur css me difference kya hai", "recipe for maggi", "explain quantum physics",
+      "stock market kaisa chal raha hai", "mera boyfriend gussa hai", "english grammar check karo",
+      "capital of france", "movie suggest karo weekend ke liye", "gym diet plan batao",
+      "india vs australia kab hai", "chatgpt vs gemini kaun better hai", "internship kaise dhunde",
+      "math ka formula batao", "coffee kaise banate hain", "laptop hang ho raha hai"
+    ]
+  }
+}

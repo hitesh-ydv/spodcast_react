@@ -1,4 +1,11 @@
 import { readJsonBody, cleanString } from "../utils/response.js";
+import {
+  predictIntent,
+  extractMultiActions,
+  resolveContextualFollowUp,
+  buildMlReply,
+  buildMlMeta,
+} from "../ml/mlClassifier.js";
 
 const DEFAULT_MODEL = "gemini-3.1-flash-lite";
 const FALLBACK_MODEL = "gemini-flash-lite-latest";
@@ -9,8 +16,91 @@ const PER_DAY_LIMIT = 60;
 const ONE_MIN_MS = 60 * 1000;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
-// Lightweight per-user in-memory rate limits (keeps free Gemini tier safe from spam)
+const SESSION_TTL_MS = 30 * 60 * 1000;
+const MAX_SESSIONS = 2000;
+
+const CONVERSATIONAL_INTENTS = new Set([
+  "general_chat",
+  "mood_talk",
+  "greeting",
+  "entertainment",
+  "thanks_bye",
+  "identity_help",
+]);
+
+// Lightweight ML intents that can be answered instantly & contextually with 0 Gemini quota!
+const FAST_LOCAL_ML_INTENTS = new Set([
+  "greeting",
+  "thanks_bye",
+  "identity_help",
+  "entertainment",
+]);
+
+const EMOTIONAL_OR_CHAT_CUE_RE =
+  /\b(breakup|dil toot|neend aa|mood off|stress|stressed|tension|thak|tired|akela|lonely|miss |crush|bura lag|dukhi hoon|ro raha|ro rahi|bore ho|khush hoon|kya haal|kaise ho|joke|shayari|fun fact|music fact|fact batao|batao)\b/i;
+
+// Lightweight per-user in-memory rate limits & short-term ML session context
+// (keeps free Gemini tier safe from spam; pure ML automation calls bypass rate counter completely!)
 const rateState = new Map();
+const sessionState = new Map();
+
+function getUserSession(userId) {
+  const key = String(userId || "anon");
+  const now = Date.now();
+  const entry = sessionState.get(key);
+  if (!entry) return null;
+  if (now - entry.updatedAt > SESSION_TTL_MS) {
+    sessionState.delete(key);
+    return null;
+  }
+  return entry;
+}
+
+function updateUserSession(userId, patch = {}) {
+  const key = String(userId || "anon");
+  const now = Date.now();
+  const prev = getUserSession(key) || {
+    pendingAction: null,
+    lastTopic: null,
+    lastActionTypes: [],
+    lastMood: null,
+    updatedAt: now,
+  };
+  const next = {
+    ...prev,
+    ...patch,
+    updatedAt: now,
+  };
+  sessionState.set(key, next);
+
+  if (sessionState.size > MAX_SESSIONS) {
+    for (const [k, v] of sessionState) {
+      if (now - v.updatedAt > SESSION_TTL_MS) sessionState.delete(k);
+    }
+    if (sessionState.size > MAX_SESSIONS) {
+      const oldestKey = sessionState.keys().next().value;
+      if (oldestKey !== undefined) sessionState.delete(oldestKey);
+    }
+  }
+  return next;
+}
+
+function rememberTurnState(userId, { actions = [], meta = {} } = {}) {
+  const patch = {};
+  if (actions.length > 0) {
+    patch.lastActionTypes = actions.map((a) => a.type).filter(Boolean).slice(-4);
+    const moodAct = actions.find((a) => a.type === "MOOD_QUEUE" && a.query);
+    if (moodAct) {
+      patch.lastMood = { label: moodAct.moodLabel || moodAct.label || "Mood", query: moodAct.query };
+      patch.lastTopic = "mood";
+    }
+    patch.pendingAction = null;
+  } else {
+    if ("pendingAction" in meta) patch.pendingAction = meta.pendingAction || null;
+    if (meta.topic) patch.lastTopic = meta.topic;
+  }
+  updateUserSession(userId, patch);
+}
 
 function checkRateLimit(userId) {
   const key = String(userId || "anon");
@@ -46,7 +136,7 @@ function checkRateLimit(userId) {
   return { allowed: true };
 }
 
-function buildSystemPrompt(context = {}) {
+function buildSystemPrompt(context = {}, actions = []) {
   const parts = [];
   if (context.firstName) parts.push(`User name: ${cleanString(context.firstName, 40)}`);
   if (context.currentSong) {
@@ -64,6 +154,11 @@ function buildSystemPrompt(context = {}) {
     parts.push(`Liked songs count: ${Number(context.likedCount)}`);
   }
 
+  const actionSummary = actions.map((a) => a.label).filter(Boolean).join(", ");
+  const actionRule = actionSummary
+    ? `AUTOMATION ALREADY TRIGGERED FOR THIS TURN: ${actionSummary}. Warmly acknowledge these actions as already turned on/queued in Spodcast — do NOT claim you couldn't perform them. Keep reply brief (1-3 sentences).`
+    : "Honesty rule: NEVER claim you already changed playback, volume, timer, or played a song yourself — if the user wants an action, tell them to type a short command like 'sad songs lagao', 'slowed reverb on', '30m sleep timer', 'bass boost', or 'crossfade 6s'.";
+
   return [
     "You are SpodBot, the warm, witty, concise music assistant built inside Spodcast (a Spotify-inspired music streaming web app).",
     "Language style: Mirror the user's language naturally (Hinglish if they write Hinglish, English if English). Keep replies short (2-4 concise sentences max), friendly, never robotic, never overly dramatic.",
@@ -74,7 +169,7 @@ function buildSystemPrompt(context = {}) {
     "- 5-Band Equalizer (Flat, Bass Boost, Vocal, Lo-fi, Club, Custom) & beat-reactive Visualizer (/settings?tab=eq).",
     "- Sleep Timer (15/30/45/60 min or End of track with 5s fade-out).",
     "- Custom User Playlists, Liked Songs, Listening Rooms (real-time synced with friends), Canvas video loops, Lyrics preview in Right Sidebar, Spodcast Wrapped (/wrapped), PWA install.",
-    "Honesty rule: NEVER claim you already changed playback, volume, timer, or played a song yourself — if the user wants an action, tell them to type a short command like 'sad songs lagao', 'slowed reverb on', '30m sleep timer', 'bass boost', or 'crossfade 6s'.",
+    actionRule,
     parts.length ? `Live context: ${parts.join(" | ")}` : "",
   ]
     .filter(Boolean)
@@ -139,8 +234,93 @@ async function callGemini({ apiKey, model, systemPrompt, contents }) {
 }
 
 export const sendChatMessage = async (c) => {
+  const { data, errorResponse } = await readJsonBody(c);
+  if (errorResponse) return errorResponse;
+
+  const message = cleanString(data.message, MAX_MESSAGE_CHARS);
+  if (!message) {
+    return c.json({ success: false, message: "message is required" }, 400);
+  }
+
+  const user = c.get("user");
+  const userId = user?.id || "anon";
+  const firstName = user?.name ? String(user.name).split(" ")[0] : "";
+  const ctx = data.context && typeof data.context === "object" ? data.context : {};
+  const session = getUserSession(userId);
+  c.header("Cache-Control", "no-store");
+
+  // 0. Check context-dependent follow-ups first ("haan laga do", "aur kam karo", "isko like karo", "band kar do", "ek aur")
+  const followUp = resolveContextualFollowUp(message, { session, context: ctx, firstName });
+  if (followUp) {
+    const meta = followUp.clearPending
+      ? { pendingAction: null, topic: followUp.topic || null }
+      : { pendingAction: null, topic: followUp.topic || session?.lastTopic || null };
+    rememberTurnState(userId, { actions: followUp.actions, meta });
+    return c.json({
+      success: true,
+      reply: followUp.reply,
+      actions: followUp.actions,
+      intent: followUp.intent,
+      confidence: followUp.confidence,
+      pendingAction: meta.pendingAction,
+      lastTopic: meta.topic,
+      chips: followUp.chips || [],
+      source: "ml",
+    });
+  }
+
+  // 1. Run custom lightweight ML classifier + multi-action extractor (<1ms, 0 external API cost)
+  const predicted = predictIntent(message);
+  const actions = extractMultiActions(message, predicted);
+  const mlReply = buildMlReply(predicted, actions, { firstName, context: ctx, message });
+  const mlMeta = buildMlMeta(predicted, actions, { context: ctx, message });
+
+  const hasChatCue =
+    CONVERSATIONAL_INTENTS.has(predicted.intent) ||
+    EMOTIONAL_OR_CHAT_CUE_RE.test(message);
+
+  // Pure automation commands & fast context-aware ML intents return instantly (zero Gemini call, unlimited quota!)
+  const isPureAutomation = actions.length > 0 && !hasChatCue;
+  const isFastLocalMl =
+    actions.length === 0 &&
+    Boolean(mlReply) &&
+    predicted.confidence >= 0.5 &&
+    (FAST_LOCAL_ML_INTENTS.has(predicted.intent) ||
+      predicted.intent === "wrapped_stats" ||
+      predicted.intent === "app_actions");
+
+  if (isPureAutomation || isFastLocalMl || data.mode === "ml") {
+    rememberTurnState(userId, { actions, meta: mlMeta });
+    return c.json({
+      success: true,
+      reply: mlReply || `Done${firstName ? ` ${firstName}` : ""}!`,
+      actions,
+      intent: predicted.intent,
+      confidence: predicted.confidence,
+      pendingAction: mlMeta.pendingAction,
+      lastTopic: mlMeta.topic,
+      chips: mlMeta.chips,
+      source: "ml",
+    });
+  }
+
+  // 2. Conversational / mixed turn: polish reply with Gemini if configured & within rate limit
   const apiKey = String(c.env?.GEMINI_API_KEY || "").trim();
   if (!apiKey) {
+    if (mlReply) {
+      rememberTurnState(userId, { actions, meta: mlMeta });
+      return c.json({
+        success: true,
+        reply: mlReply,
+        actions,
+        intent: predicted.intent,
+        confidence: predicted.confidence,
+        pendingAction: mlMeta.pendingAction,
+        lastTopic: mlMeta.topic,
+        chips: mlMeta.chips,
+        source: "ml",
+      });
+    }
     return c.json(
       {
         success: false,
@@ -151,9 +331,22 @@ export const sendChatMessage = async (c) => {
     );
   }
 
-  const user = c.get("user");
   const limit = checkRateLimit(user?.id);
   if (!limit.allowed) {
+    if (mlReply) {
+      rememberTurnState(userId, { actions, meta: mlMeta });
+      return c.json({
+        success: true,
+        reply: mlReply,
+        actions,
+        intent: predicted.intent,
+        confidence: predicted.confidence,
+        pendingAction: mlMeta.pendingAction,
+        lastTopic: mlMeta.topic,
+        chips: mlMeta.chips,
+        source: "ml",
+      });
+    }
     return c.json(
       {
         success: false,
@@ -167,19 +360,14 @@ export const sendChatMessage = async (c) => {
     );
   }
 
-  const { data, errorResponse } = await readJsonBody(c);
-  if (errorResponse) return errorResponse;
-
-  const message = cleanString(data.message, MAX_MESSAGE_CHARS);
-  if (!message) {
-    return c.json({ success: false, message: "message is required" }, 400);
-  }
-
   const primaryModel = String(c.env?.GEMINI_MODEL || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
-  const systemPrompt = buildSystemPrompt({
-    ...(data.context && typeof data.context === "object" ? data.context : {}),
-    firstName: user?.name ? String(user.name).split(" ")[0] : "",
-  });
+  const systemPrompt = buildSystemPrompt(
+    {
+      ...ctx,
+      firstName,
+    },
+    actions
+  );
   const contents = buildGeminiContents(data.history, message);
 
   try {
@@ -191,6 +379,20 @@ export const sendChatMessage = async (c) => {
     }
 
     if (res.status === 429) {
+      if (mlReply) {
+        rememberTurnState(userId, { actions, meta: mlMeta });
+        return c.json({
+          success: true,
+          reply: mlReply,
+          actions,
+          intent: predicted.intent,
+          confidence: predicted.confidence,
+          pendingAction: mlMeta.pendingAction,
+          lastTopic: mlMeta.topic,
+          chips: mlMeta.chips,
+          source: "ml",
+        });
+      }
       return c.json(
         {
           success: false,
@@ -213,6 +415,20 @@ export const sendChatMessage = async (c) => {
         `[chat] Gemini upstream error (${primaryModel}): HTTP ${res.status}`,
         String(errInfo).slice(0, 200)
       );
+      if (mlReply) {
+        rememberTurnState(userId, { actions, meta: mlMeta });
+        return c.json({
+          success: true,
+          reply: mlReply,
+          actions,
+          intent: predicted.intent,
+          confidence: predicted.confidence,
+          pendingAction: mlMeta.pendingAction,
+          lastTopic: mlMeta.topic,
+          chips: mlMeta.chips,
+          source: "ml",
+        });
+      }
       return c.json(
         {
           success: false,
@@ -231,6 +447,20 @@ export const sendChatMessage = async (c) => {
       .trim();
 
     if (!reply) {
+      if (mlReply) {
+        rememberTurnState(userId, { actions, meta: mlMeta });
+        return c.json({
+          success: true,
+          reply: mlReply,
+          actions,
+          intent: predicted.intent,
+          confidence: predicted.confidence,
+          pendingAction: mlMeta.pendingAction,
+          lastTopic: mlMeta.topic,
+          chips: mlMeta.chips,
+          source: "ml",
+        });
+      }
       return c.json(
         {
           success: false,
@@ -241,9 +471,33 @@ export const sendChatMessage = async (c) => {
       );
     }
 
-    c.header("Cache-Control", "no-store");
-    return c.json({ success: true, reply });
+    rememberTurnState(userId, { actions, meta: mlMeta });
+    return c.json({
+      success: true,
+      reply,
+      actions,
+      intent: predicted.intent,
+      confidence: predicted.confidence,
+      pendingAction: mlMeta.pendingAction,
+      lastTopic: mlMeta.topic,
+      chips: mlMeta.chips,
+      source: actions.length > 0 ? "ml+gemini" : "gemini",
+    });
   } catch (err) {
+    if (mlReply) {
+      rememberTurnState(userId, { actions, meta: mlMeta });
+      return c.json({
+        success: true,
+        reply: mlReply,
+        actions,
+        intent: predicted.intent,
+        confidence: predicted.confidence,
+        pendingAction: mlMeta.pendingAction,
+        lastTopic: mlMeta.topic,
+        chips: mlMeta.chips,
+        source: "ml",
+      });
+    }
     const isTimeout = err?.name === "TimeoutError" || err?.name === "AbortError";
     return c.json(
       {

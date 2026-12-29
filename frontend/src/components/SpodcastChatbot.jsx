@@ -11,6 +11,7 @@ import {
   Loader2,
   Disc3,
   ArrowUpRight,
+  Check,
 } from "lucide-react";
 import api from "@/api/api";
 import { useAudio } from "@/context/AudioContext";
@@ -197,8 +198,8 @@ export default function SpodcastChatbot() {
     return Array.isArray(data?.data?.results) ? data.data.results : [];
   };
 
-  // Call backend Gemini proxy (API key stays strictly on VPS .env); returns { ok, reply?, code?, message? }
-  const askGeminiProxy = async (userText, currentMessages) => {
+  // Call backend ML + Gemini hybrid endpoint (zero Python on VPS; Gemini key stays strictly on server)
+  const askBackendBot = async (userText, currentMessages) => {
     const token = localStorage.getItem("token");
     if (!token || !API_URL2) return { ok: false, code: "AI_NOT_CONFIGURED" };
 
@@ -226,15 +227,32 @@ export default function SpodcastChatbot() {
             crossfadeSec,
             eqEnabled,
             eqPreset,
+            volume,
+            queueLength: playlistSongs.length,
+            timeHour: new Date().getHours(),
             topSong: wrappedStats.topSong?.title || "",
             likedCount: wrappedStats.librarySummary.likedCount,
+            pendingAction,
+            lastTopic,
+            lastMoodLabel: lastMood.label,
+            lastMoodQuery: lastMood.query,
           },
         }),
         signal: controller.signal,
       });
       const data = await res.json().catch(() => null);
-      if (res.ok && data?.success && data.reply) {
-        return { ok: true, reply: data.reply };
+      if (res.ok && data?.success && (data.reply || Array.isArray(data.actions))) {
+        return {
+          ok: true,
+          reply: data.reply || "",
+          actions: Array.isArray(data.actions) ? data.actions : [],
+          intent: data.intent || "",
+          confidence: Number(data.confidence || 0),
+          pendingAction: "pendingAction" in data ? data.pendingAction : undefined,
+          lastTopic: data.lastTopic || "",
+          chips: Array.isArray(data.chips) ? data.chips : [],
+          source: data.source || "gemini",
+        };
       }
       return { ok: false, code: data?.code || `HTTP_${res.status}`, message: data?.message };
     } catch {
@@ -242,6 +260,258 @@ export default function SpodcastChatbot() {
     } finally {
       clearTimeout(timer);
     }
+  };
+
+  // Executes every structured action returned by the backend ML multi-action extractor
+  const executeActionList = async (actionList = []) => {
+    const badges = [];
+    const linkActions = [];
+    let songs = [];
+    let queueLabel = "";
+    let extraText = "";
+    let chips = null;
+    const seenLinks = new Set();
+    const pushLink = (label, path) => {
+      if (!label || !path || seenLinks.has(path)) return;
+      seenLinks.add(path);
+      linkActions.push({ label, path });
+    };
+
+    let runningVol = volume;
+    let runningMuted = isMuted;
+    const singleNav = actionList.length === 1;
+
+    for (const act of actionList) {
+      if (!act || !act.type) continue;
+
+      switch (act.type) {
+        case "SLOWED_REVERB":
+          applySlowedReverbPreset(act.preset || (act.enabled ? "classic" : "normal"));
+          badges.push(act.label || (act.enabled ? "Slowed + Reverb" : "FX Off"));
+          if (actionList.length <= 2) pushLink("Tune FX", "/settings?tab=fx");
+          break;
+
+        case "SLEEP_TIMER":
+          if (act.mode === "cancel") {
+            cancelSleepTimer();
+            badges.push("Timer Off");
+          } else if (act.mode === "track") {
+            startSleepTimer("track");
+            badges.push("End of Track Timer");
+          } else if (act.mode === "time" && Number.isFinite(Number(act.minutes))) {
+            const mins = Math.max(1, Math.min(180, Number(act.minutes)));
+            startSleepTimer(mins);
+            badges.push(`${mins}m Timer`);
+          }
+          break;
+
+        case "MUTE":
+          if (Boolean(act.muted) !== runningMuted) {
+            toggleMute();
+            runningMuted = Boolean(act.muted);
+          }
+          badges.push(act.muted ? "Muted" : "Unmuted");
+          break;
+
+        case "VOLUME": {
+          const val = Math.max(0, Math.min(100, Number(act.value)));
+          if (Number.isFinite(val)) {
+            setVolume(val);
+            runningVol = val;
+            badges.push(`Vol ${val}%`);
+          }
+          break;
+        }
+
+        case "VOLUME_DELTA": {
+          const delta = Number(act.delta || 0);
+          const nextVol = delta === 100 ? 100 : Math.max(0, Math.min(100, runningVol + delta));
+          setVolume(nextVol);
+          runningVol = nextVol;
+          badges.push(`Vol ${nextVol}%`);
+          break;
+        }
+
+        case "EQ_PRESET":
+          if (act.preset) {
+            applyEqPreset(act.preset);
+            badges.push(act.label || (act.preset === "flat" ? "EQ Flat" : `EQ ${act.preset.toUpperCase()}`));
+            if (actionList.length <= 2) pushLink("Open EQ", "/settings?tab=eq");
+          }
+          break;
+
+        case "CROSSFADE": {
+          const sec = Math.max(0, Math.min(12, Number(act.seconds || 0)));
+          setCrossfadeSec(sec);
+          badges.push(sec === 0 ? "Crossfade Off" : `Crossfade ${sec}s`);
+          if (actionList.length <= 2) pushLink("Mix Settings", "/settings?tab=crossfade");
+          break;
+        }
+
+        case "MOOD_QUEUE":
+          if (act.query) {
+            const fetched = await fetchSongs(act.query, 6);
+            if (fetched.length > 0) {
+              setLastMood({ label: act.moodLabel || act.label, query: act.query });
+              setLastTopic("mood");
+              playTrackFromBot(fetched[0], fetched);
+              songs = fetched.slice(0, 4);
+              queueLabel = `Play all · ${fetched.length} songs`;
+              badges.push(act.label || `${act.moodLabel || "Mood"} Queue`);
+              chips = ["Aur songs", "Slowed + Reverb on"];
+            }
+          }
+          break;
+
+        case "SEARCH_PLAY":
+          if (act.query) {
+            const fetched = await fetchSongs(act.query, 6);
+            if (fetched.length > 0) {
+              if (act.autoPlayFirst !== false) {
+                playTrackFromBot(fetched[0], fetched);
+              }
+              songs = fetched.slice(0, 4);
+              queueLabel = "Play all";
+              badges.push(act.label || `Play ${getSongTitle(fetched[0])}`);
+            } else {
+              extraText = `"**${act.query}**" ke liye songs nahi mile.`;
+            }
+          }
+          break;
+
+        case "PAUSE":
+          if (currentSong && isPlaying) togglePlayPause();
+          badges.push("Paused");
+          break;
+
+        case "RESUME":
+          if (currentSong && !isPlaying) togglePlayPause();
+          badges.push(currentSong ? "Resumed" : "Nothing to resume");
+          break;
+
+        case "NEXT":
+          playNext();
+          badges.push("Next Track");
+          break;
+
+        case "PREV":
+          playPrevious();
+          badges.push("Previous Track");
+          break;
+
+        case "LIKE_CURRENT":
+          if (currentSong) {
+            if (!isLiked(currentSong.id)) toggleLike(currentSong);
+            badges.push(isLiked(currentSong.id) ? "Already Liked" : `Liked ${getSongTitle(currentSong)}`);
+          } else {
+            extraText = "Abhi koi song play nahi ho raha.";
+          }
+          break;
+
+        case "NOW_PLAYING":
+          if (currentSong) {
+            extraText = `**${currentSong.name}** · ${getArtistNames(currentSong)}${isPlaying ? "" : " (Paused)"}`;
+            badges.push("Now Playing");
+          } else {
+            extraText = "Abhi kuch play nahi ho raha.";
+          }
+          break;
+
+        case "PLAY_LIKED":
+          if (likedSongs.length > 0) {
+            const normalized = likedSongs.map((s) => ({
+              ...s,
+              id: String(s.song_id || s.id),
+              name: s.name || s.title || "",
+            }));
+            setPlaylistSongs(normalized);
+            playSong(normalized[0].id, normalized, true);
+            badges.push(`${normalized.length} Liked Songs`);
+          } else {
+            extraText = "Liked Songs abhi empty hai.";
+          }
+          break;
+
+        case "WRAPPED":
+          if (wrappedStats.hasEnoughData) {
+            extraText = `**${wrappedStats.year} Snapshot** — #1: **${wrappedStats.topSong?.title || "—"}** · ${wrappedStats.totalTrackedPlays} plays · ~${wrappedStats.estimatedMinutes} est. mins`;
+            pushLink("Open Wrapped", "/wrapped");
+            badges.push("Wrapped");
+          } else {
+            extraText = "Wrapped abhi warm-up ho raha hai — pehle kuch songs play ya like karo.";
+            pushLink("Explore Home", "/");
+          }
+          break;
+
+        case "CREATE_PLAYLIST":
+          openCreatePlaylistModal();
+          pushLink("View Library", "/library");
+          badges.push("Create Playlist");
+          break;
+
+        case "CLEAR_QUEUE":
+          clearQueue();
+          badges.push("Queue Cleared");
+          break;
+
+        case "SHOW_QUEUE":
+          if (playlistSongs.length > 0) {
+            const currIdx = currentSong
+              ? playlistSongs.findIndex((s) => getSongId(s) === getSongId(currentSong))
+              : -1;
+            const upcoming =
+              currIdx >= 0
+                ? playlistSongs.slice(currIdx + 1, currIdx + 5)
+                : playlistSongs.slice(0, 4);
+            if (upcoming.length > 0) {
+              extraText = `**Up Next** (${playlistSongs.length} total)\n${upcoming.map((s, i) => `${i + 1}. **${getSongTitle(s)}**`).join("\n")}`;
+            } else {
+              extraText = `Last track chal raha hai (${playlistSongs.length} in queue).`;
+            }
+            badges.push("Queue");
+          } else {
+            extraText = "Queue abhi khaali hai.";
+          }
+          break;
+
+        case "OPEN_SETTINGS": {
+          const tab = act.tab || "playback";
+          const path = tab === "playback" ? "/settings" : `/settings?tab=${tab}`;
+          if (singleNav) {
+            setOpen(false);
+            navigate(path);
+          } else {
+            pushLink(`Settings (${tab})`, path);
+          }
+          badges.push("Settings");
+          break;
+        }
+
+        case "NAVIGATE":
+          if (act.path) {
+            if (singleNav) {
+              setOpen(false);
+              navigate(act.path);
+            } else {
+              pushLink(act.label || "Open", act.path);
+            }
+            badges.push(act.label || "Opened");
+          }
+          break;
+
+        default:
+          break;
+      }
+    }
+
+    return {
+      badges: [...new Set(badges)],
+      songs,
+      queueLabel,
+      linkActions,
+      extraText,
+      chips,
+    };
   };
 
   const playTrackFromBot = async (song, list = []) => {
@@ -290,6 +560,22 @@ export default function SpodcastChatbot() {
     if (!pending) return;
     setPendingAction(null);
 
+    if (pending.type === "ACTIONS" && Array.isArray(pending.actions) && pending.actions.length > 0) {
+      setBusy(true);
+      const execRes = await executeActionList(pending.actions);
+      setBusy(false);
+      pushBot({
+        text: execRes.extraText || `Done${firstName ? ` ${firstName}` : ""}! **${pending.label || execRes.badges.join(" · ")}** active hai.`,
+        badges: execRes.badges,
+        songs: execRes.songs,
+        queueLabel: execRes.queueLabel,
+        actions: execRes.linkActions,
+        chips: execRes.chips || ["Aur songs", "Slowed + Reverb off"],
+        source: "ml",
+      });
+      return;
+    }
+
     if (pending.type === "MOOD_QUEUE") {
       await runMoodQueue(pending.label, pending.query);
       return;
@@ -335,6 +621,91 @@ export default function SpodcastChatbot() {
         setPendingAction(null);
       }
 
+      // Route multi-clause sentences, typos/slang, and longer natural language through the
+      // custom Python-trained ML classifier + Gemini hybrid endpoint first!
+      const words = text.split(/\s+/).filter(Boolean);
+      const hasMultiClause =
+        /\b(aur|and|phir|fir|then|krke|karke|also|bhi)\b|[,;+]/i.test(text);
+      const hasTypoOrSlang =
+        /\b(slwd|rvrb|rebrb|bnd|krna|kr\s+do|kro|awaz|romntic)\b/i.test(text);
+      const hasContextFollowUp =
+        /\b(aur\s+(?:kam|km|low|dheere|down|badhao|badha|zyada|high|loud|tez|up)|isko\s+(?:like|save|heart|band|off|hatao)|wahi\s+(?:band|off|hatao))\b/i.test(text) ||
+        /^(?:band|bnd|off|hatao|hatado)\s*(?:karo|kar do|kr do|kro|de)?$/i.test(text);
+      const isInstantLocal =
+        intent.type === "EMPTY" ||
+        intent.type === "CONFIRM_PENDING" ||
+        intent.type === "DECLINE_PENDING" ||
+        intent.type === "HELP" ||
+        intent.type === "SPODCAST_INFO" ||
+        intent.type === "LIBRARY_STATS" ||
+        intent.type === "GREETING" ||
+        intent.type === "THANKS" ||
+        (intent.type === "SMALL_TALK" && intent.topic === "clock");
+      const shouldTryMlBackend =
+        !isInstantLocal &&
+        (hasMultiClause ||
+          hasTypoOrSlang ||
+          hasContextFollowUp ||
+          intent.type === "GENERAL_CHAT" ||
+          intent.type === "SMALL_TALK" ||
+          words.length >= 5);
+
+      if (shouldTryMlBackend) {
+        setBusy(true);
+        const backend = await askBackendBot(text, messages);
+        if (backend.ok) {
+          const execRes =
+            backend.actions.length > 0
+              ? await executeActionList(backend.actions)
+              : { badges: [], songs: [], queueLabel: "", linkActions: [], extraText: "", chips: null };
+          setBusy(false);
+
+          const finalText = [backend.reply, execRes.extraText]
+            .filter(Boolean)
+            .join("\n\n");
+          const localSmallTalk =
+            intent.type === "SMALL_TALK"
+              ? buildSmallTalkResponse(intent.topic, { firstName })
+              : null;
+
+          if (backend.pendingAction !== undefined) {
+            setPendingAction(backend.pendingAction || null);
+          } else if (localSmallTalk?.pendingAction) {
+            setPendingAction(localSmallTalk.pendingAction);
+          }
+
+          if (backend.lastTopic) {
+            setLastTopic(backend.lastTopic);
+          } else if (localSmallTalk?.lastTopic) {
+            setLastTopic(localSmallTalk.lastTopic);
+          }
+
+          const mergedChips =
+            execRes.chips ||
+            (backend.chips?.length ? backend.chips : null) ||
+            localSmallTalk?.chips?.slice(0, 3);
+
+          pushBot({
+            text: finalText || "Done!",
+            badges: execRes.badges,
+            songs: execRes.songs,
+            queueLabel: execRes.queueLabel,
+            actions: execRes.linkActions.length > 0 ? execRes.linkActions : localSmallTalk?.actions,
+            chips: mergedChips,
+            source: backend.source,
+          });
+          return;
+        }
+        setBusy(false);
+        if (backend.code === "RATE_LIMITED" || backend.code === "UPSTREAM_RATE_LIMITED") {
+          pushBot({
+            text: backend.message || "AI limit busy hai — music commands abhi bhi full active hain!",
+          });
+          return;
+        }
+        // Otherwise seamlessly fall back to local chatbotEngine below
+      }
+
       switch (intent.type) {
         case "CONFIRM_PENDING":
           await executePendingAction(intent.pending);
@@ -359,26 +730,7 @@ export default function SpodcastChatbot() {
         }
 
         case "SMALL_TALK": {
-          // Keep exact local clock response instant; let Gemini handle conversational small talk when available!
           const localRes = buildSmallTalkResponse(intent.topic, { firstName });
-          if (intent.topic !== "clock") {
-            setBusy(true);
-            const ai = await askGeminiProxy(text, messages);
-            setBusy(false);
-            if (ai.ok) {
-              if (localRes.lastTopic) setLastTopic(localRes.lastTopic);
-              pushBot({
-                text: ai.reply,
-                chips: localRes.chips?.slice(0, 3),
-                actions: localRes.actions,
-              });
-              return;
-            }
-            if (ai.code === "RATE_LIMITED" || ai.code === "UPSTREAM_RATE_LIMITED") {
-              pushBot({ text: ai.message || "AI limit busy hai — music commands abhi bhi active hain!" });
-              return;
-            }
-          }
           if (localRes.pendingAction) setPendingAction(localRes.pendingAction);
           if (localRes.lastTopic) setLastTopic(localRes.lastTopic);
           pushBot({
@@ -682,24 +1034,12 @@ export default function SpodcastChatbot() {
           return;
         }
 
-        case "GENERAL_CHAT": {
-          setBusy(true);
-          const ai = await askGeminiProxy(text, messages);
-          setBusy(false);
-          if (ai.ok) {
-            pushBot({ text: ai.reply });
-            return;
-          }
-          if (ai.code === "RATE_LIMITED" || ai.code === "UPSTREAM_RATE_LIMITED") {
-            pushBot({ text: ai.message || "AI limit busy hai — music commands abhi bhi full active hain!" });
-            return;
-          }
+        case "GENERAL_CHAT":
           pushBot({
             text: pickRandomFallback(firstName),
             chips: ["Sad songs lagao", "Joke sunao", "Help"],
           });
           return;
-        }
 
         default:
           pushBot({
@@ -809,6 +1149,31 @@ export default function SpodcastChatbot() {
                         <p className="text-[13.5px] text-zinc-200 leading-[1.6] whitespace-pre-line">
                           {renderBoldText(msg.text)}
                         </p>
+
+                        {/* Confirmation badges for ML multi-action automation + subtle source tag */}
+                        {((Array.isArray(msg.badges) && msg.badges.length > 0) || msg.source) && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {Array.isArray(msg.badges) &&
+                              msg.badges.map((badge) => (
+                                <span
+                                  key={badge}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/12 border border-emerald-500/20 text-[11px] font-medium text-emerald-300"
+                                >
+                                  <Check size={11} strokeWidth={2.5} />
+                                  <span>{badge}</span>
+                                </span>
+                              ))}
+                            {msg.source && (
+                              <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500 px-1">
+                                {msg.source === "ml+gemini"
+                                  ? "ML + AI"
+                                  : msg.source === "ml"
+                                  ? "ML"
+                                  : "AI"}
+                              </span>
+                            )}
+                          </div>
+                        )}
 
                         {/* Clean Borderless Song List */}
                         {Array.isArray(msg.songs) && msg.songs.length > 0 && (
