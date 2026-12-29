@@ -19,6 +19,7 @@ import quickPicksRoutes from "./src/routes/quickPicks.routes.js";
 import recommendationRoutes from "./src/routes/recommendation.routes.js";
 import { allowedOrigins as baseAllowedOrigins } from "./src/config/cors.js";
 import { isValidRoomCode } from "./src/utils/response.js";
+import { createD1HttpClient } from "./src/utils/d1Http.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -49,122 +50,146 @@ if (!process.env.GOOGLE_CLIENT_ID || !process.env.JWT_SECRET) {
 }
 
 // ---------------------------------------------------------------------------
-// SQLite initialization + tuned PRAGMAs + cached statement D1 adapter
+// Database initialization: Remote Cloudflare D1 (HTTP API) OR Local SQLite
 // ---------------------------------------------------------------------------
-mkdirSync(path.dirname(DATABASE_PATH), { recursive: true });
-const sqlite = new DatabaseSync(DATABASE_PATH);
-sqlite.exec("PRAGMA journal_mode = WAL;");
-sqlite.exec("PRAGMA synchronous = NORMAL;");
-sqlite.exec("PRAGMA foreign_keys = ON;");
-sqlite.exec("PRAGMA busy_timeout = 5000;");
-sqlite.exec("PRAGMA cache_size = -16000;");
-sqlite.exec("PRAGMA temp_store = MEMORY;");
+const cfAccountId = (process.env.CLOUDFLARE_ACCOUNT_ID || "").trim();
+const cfDatabaseId = (process.env.CLOUDFLARE_D1_DATABASE_ID || "").trim();
+const cfApiToken = (process.env.CLOUDFLARE_API_TOKEN || "").trim();
+const wantD1 =
+  process.env.USE_D1 === "true" ||
+  Boolean(cfAccountId && cfDatabaseId && cfApiToken);
 
-const schemaFiles = [
-  "schema.sql",
-  "library.sql",
-  "liked_songs.sql",
-  "recent_played.sql",
-  "last_played.sql",
-  "quick_picks.sql",
-  "recommendations.sql",
-];
-
-for (const file of schemaFiles) {
-  const sql = readFileSync(path.join(__dirname, "database", file), "utf8");
-  sqlite.exec(sql);
-}
-
-// Keep existing SQLite databases compatible with recent.repository.js
-const recentCols = sqlite.prepare("PRAGMA table_info(recent_played)").all();
-if (!recentCols.some((col) => col.name === "artists")) {
-  sqlite.exec("ALTER TABLE recent_played ADD COLUMN artists TEXT DEFAULT ''");
-}
-
-// Bounded prepared-statement cache so SQL isn't re-compiled on every request
+let sqlite = null;
 const stmtCache = new Map();
-function getPreparedStatement(sql) {
-  let stmt = stmtCache.get(sql);
-  if (stmt) {
-    stmtCache.delete(sql);
-    stmtCache.set(sql, stmt);
-    return stmt;
-  }
-  stmt = sqlite.prepare(sql);
-  if (stmtCache.size >= MAX_CACHED_STATEMENTS) {
-    const oldestKey = stmtCache.keys().next().value;
-    stmtCache.delete(oldestKey);
-  }
-  stmtCache.set(sql, stmt);
-  return stmt;
-}
+let dbMode = "node-sqlite";
+let d1Db;
 
 function normalizeParams(params) {
   return params.map((p) => (p === undefined ? null : p));
 }
 
-function createBoundStatement(stmt, params) {
-  const bound = normalizeParams(params);
-  return {
-    _stmt: stmt,
-    _bound: bound,
-    bind(...nextParams) {
-      return createBoundStatement(stmt, nextParams);
-    },
-    async first(colName) {
-      const row = stmt.get(...bound) ?? null;
-      if (row && colName) return row[colName] ?? null;
-      return row;
-    },
-    async all() {
-      const results = stmt.all(...bound);
-      return { success: true, results, meta: {} };
-    },
-    async run() {
-      const info = stmt.run(...bound);
-      return {
-        success: true,
-        results: [],
-        meta: {
-          changes: info.changes,
-          last_row_id: Number(info.lastInsertRowid),
-        },
-      };
-    },
-  };
-}
+if (wantD1) {
+  if (!cfAccountId || !cfDatabaseId || !cfApiToken) {
+    throw new Error(
+      "[backend] USE_D1=true requires CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_D1_DATABASE_ID, and CLOUDFLARE_API_TOKEN in .env"
+    );
+  }
+  d1Db = createD1HttpClient({
+    accountId: cfAccountId,
+    databaseId: cfDatabaseId,
+    apiToken: cfApiToken,
+  });
+  dbMode = "node-d1";
+} else {
+  mkdirSync(path.dirname(DATABASE_PATH), { recursive: true });
+  sqlite = new DatabaseSync(DATABASE_PATH);
+  sqlite.exec("PRAGMA journal_mode = WAL;");
+  sqlite.exec("PRAGMA synchronous = NORMAL;");
+  sqlite.exec("PRAGMA foreign_keys = ON;");
+  sqlite.exec("PRAGMA busy_timeout = 5000;");
+  sqlite.exec("PRAGMA cache_size = -16000;");
+  sqlite.exec("PRAGMA temp_store = MEMORY;");
 
-const d1Db = {
-  prepare(sql) {
-    return createBoundStatement(getPreparedStatement(sql), []);
-  },
-  async batch(statements) {
-    const results = [];
-    sqlite.exec("BEGIN IMMEDIATE");
-    try {
-      for (const s of statements) {
-        const info = s._stmt.run(...s._bound);
-        results.push({
+  const schemaFiles = [
+    "schema.sql",
+    "library.sql",
+    "liked_songs.sql",
+    "recent_played.sql",
+    "last_played.sql",
+    "quick_picks.sql",
+    "recommendations.sql",
+  ];
+
+  for (const file of schemaFiles) {
+    const sql = readFileSync(path.join(__dirname, "database", file), "utf8");
+    sqlite.exec(sql);
+  }
+
+  // Keep existing SQLite databases compatible with recent.repository.js
+  const recentCols = sqlite.prepare("PRAGMA table_info(recent_played)").all();
+  if (!recentCols.some((col) => col.name === "artists")) {
+    sqlite.exec("ALTER TABLE recent_played ADD COLUMN artists TEXT DEFAULT ''");
+  }
+
+  const getPreparedStatement = (sql) => {
+    let stmt = stmtCache.get(sql);
+    if (stmt) {
+      stmtCache.delete(sql);
+      stmtCache.set(sql, stmt);
+      return stmt;
+    }
+    stmt = sqlite.prepare(sql);
+    if (stmtCache.size >= MAX_CACHED_STATEMENTS) {
+      const oldestKey = stmtCache.keys().next().value;
+      stmtCache.delete(oldestKey);
+    }
+    stmtCache.set(sql, stmt);
+    return stmt;
+  };
+
+  const createBoundStatement = (stmt, params) => {
+    const bound = normalizeParams(params);
+    return {
+      _stmt: stmt,
+      _bound: bound,
+      bind(...nextParams) {
+        return createBoundStatement(stmt, nextParams);
+      },
+      async first(colName) {
+        const row = stmt.get(...bound) ?? null;
+        if (row && colName) return row[colName] ?? null;
+        return row;
+      },
+      async all() {
+        const results = stmt.all(...bound);
+        return { success: true, results, meta: {} };
+      },
+      async run() {
+        const info = stmt.run(...bound);
+        return {
           success: true,
           results: [],
           meta: {
             changes: info.changes,
             last_row_id: Number(info.lastInsertRowid),
           },
-        });
+        };
+      },
+    };
+  };
+
+  d1Db = {
+    prepare(sql) {
+      return createBoundStatement(getPreparedStatement(sql), []);
+    },
+    async batch(statements) {
+      const results = [];
+      sqlite.exec("BEGIN IMMEDIATE");
+      try {
+        for (const s of statements) {
+          const info = s._stmt.run(...s._bound);
+          results.push({
+            success: true,
+            results: [],
+            meta: {
+              changes: info.changes,
+              last_row_id: Number(info.lastInsertRowid),
+            },
+          });
+        }
+        sqlite.exec("COMMIT");
+        return results;
+      } catch (err) {
+        sqlite.exec("ROLLBACK");
+        throw err;
       }
-      sqlite.exec("COMMIT");
-      return results;
-    } catch (err) {
-      sqlite.exec("ROLLBACK");
-      throw err;
-    }
-  },
-  async exec(sql) {
-    sqlite.exec(sql);
-    return { count: 1, duration: 0 };
-  },
-};
+    },
+    async exec(sql) {
+      sqlite.exec(sql);
+      return { count: 1, duration: 0 };
+    },
+  };
+}
 
 // ---------------------------------------------------------------------------
 // In-memory Room Manager (mirrors src/durable/RoomDurableObject.js)
@@ -469,13 +494,13 @@ app.route("/api/room", roomRoutes);
 app.route("/api/quick-picks", quickPicksRoutes);
 app.route("/api/recommendations", recommendationRoutes);
 
-app.get("/health", (c) => {
+app.get("/health", async (c) => {
   try {
-    getPreparedStatement("SELECT 1 AS ok").get();
+    await d1Db.prepare("SELECT 1 AS ok").first();
     return c.json({
       success: true,
       status: "ok",
-      runtime: "node-sqlite",
+      runtime: dbMode,
       uptimeSec: Math.round(process.uptime()),
       activeRooms: rooms.size,
       cachedStatements: stmtCache.size,
@@ -491,7 +516,10 @@ app.get("/health", (c) => {
 app.get("/", (c) => {
   return c.json({
     success: true,
-    message: "Spodcast Backend Running (Node + SQLite)",
+    message:
+      dbMode === "node-d1"
+        ? "Spodcast Backend Running (Node + Cloudflare D1)"
+        : "Spodcast Backend Running (Node + SQLite)",
   });
 });
 
@@ -599,7 +627,11 @@ const server = serve(
   },
   (info) => {
     console.log(`[backend] Listening on http://${info.address}:${info.port}`);
-    console.log(`[backend] SQLite DB: ${DATABASE_PATH}`);
+    if (dbMode === "node-d1") {
+      console.log(`[backend] Database: Cloudflare D1 (${cfDatabaseId})`);
+    } else {
+      console.log(`[backend] SQLite DB: ${DATABASE_PATH}`);
+    }
     console.log(`[backend] Allowed CORS origins: ${allowedOrigins.join(", ")}`);
   }
 );
@@ -646,7 +678,7 @@ function shutdown() {
   wss.close();
   server.close(() => {
     stmtCache.clear();
-    sqlite.close();
+    if (sqlite) sqlite.close();
     process.exit(0);
   });
 }
