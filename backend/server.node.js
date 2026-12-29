@@ -18,6 +18,7 @@ import roomRoutes from "./src/routes/room.routes.js";
 import quickPicksRoutes from "./src/routes/quickPicks.routes.js";
 import recommendationRoutes from "./src/routes/recommendation.routes.js";
 import userDataRoutes from "./src/routes/userData.routes.js";
+import userPlaylistsRoutes from "./src/routes/userPlaylists.routes.js";
 import { allowedOrigins as baseAllowedOrigins } from "./src/config/cors.js";
 import { isValidRoomCode } from "./src/utils/response.js";
 import { createD1HttpClient } from "./src/utils/d1Http.js";
@@ -101,6 +102,7 @@ if (wantD1) {
     "quick_picks.sql",
     "recommendations.sql",
     "user_data.sql",
+    "user_playlists.sql",
   ];
 
   for (const file of schemaFiles) {
@@ -531,6 +533,7 @@ app.route("/api/room", roomRoutes);
 app.route("/api/quick-picks", quickPicksRoutes);
 app.route("/api/recommendations", recommendationRoutes);
 app.route("/api/user-data", userDataRoutes);
+app.route("/api/user-playlists", userPlaylistsRoutes);
 
 app.get("/health", async (c) => {
   try {
