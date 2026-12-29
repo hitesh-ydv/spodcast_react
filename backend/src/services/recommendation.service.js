@@ -8,10 +8,88 @@ import {
   invalidateRecommendationCache,
 } from "../repositories/recommendation.repository.js";
 
-const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const CACHE_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours
 const FETCH_TIMEOUT_MS = 4500;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const inFlightByUser = new Map();
+
+function getTimeMoodSlot(hour = null) {
+  const h =
+    Number.isInteger(hour) && hour >= 0 && hour <= 23
+      ? hour
+      : new Date().getHours();
+  if (h >= 22 || h < 5) {
+    return {
+      key: "time_mood",
+      title: "Late Night Chill",
+      subtitle: "Smooth mellow tracks for quiet hours",
+      queryTag: "late night chill",
+    };
+  }
+  if (h >= 5 && h < 11) {
+    return {
+      key: "time_mood",
+      title: "Morning Energy",
+      subtitle: "Fresh picks to kickstart your day",
+      queryTag: "morning fresh",
+    };
+  }
+  if (h >= 11 && h < 16) {
+    return {
+      key: "time_mood",
+      title: "Afternoon Flow",
+      subtitle: "Easy listening matched to your taste",
+      queryTag: "chill vibes",
+    };
+  }
+  if (h >= 16 && h < 20) {
+    return {
+      key: "time_mood",
+      title: "Golden Hour Mix",
+      subtitle: "Warm sunset tracks picked for you",
+      queryTag: "acoustic romantic",
+    };
+  }
+  return {
+    key: "time_mood",
+    title: "Evening Unwind",
+    subtitle: "Relaxing replays for tonight",
+    queryTag: "soft evening",
+  };
+}
+
+function getTastePreferences(candidates = []) {
+  const langCounts = new Map();
+  let yearSum = 0;
+  let yearCount = 0;
+
+  for (const entry of candidates) {
+    const s = entry?.song || entry;
+    const lang = normalizeName(s?.language);
+    if (lang && lang !== "unknown") {
+      langCounts.set(lang, (langCounts.get(lang) || 0) + 1);
+    }
+    const y = Number(s?.year);
+    if (Number.isFinite(y) && y >= 1960 && y <= new Date().getFullYear() + 1) {
+      yearSum += y;
+      yearCount += 1;
+    }
+  }
+
+  let dominantLanguage = "";
+  let bestCount = 0;
+  for (const [lang, count] of langCounts) {
+    if (count > bestCount) {
+      bestCount = count;
+      dominantLanguage = lang;
+    }
+  }
+
+  return {
+    dominantLanguage,
+    preferredYear: yearCount >= 3 ? Math.round(yearSum / yearCount) : null,
+  };
+}
 
 function normalizeName(value) {
   return String(value || "")
@@ -269,6 +347,12 @@ export async function buildTasteProfile(db, userId) {
       if (fb.item_type === "artist") dismissedArtistIds.add(String(fb.item_id));
     }
   }
+  for (const aff of raw.affinity) {
+    if (aff.artist_id && dismissedArtistIds.has(String(aff.artist_id))) {
+      const n = normalizeName(aff.artist_name);
+      if (n) dismissedArtistNames.add(n);
+    }
+  }
 
   // Followed artists from library
   let followedArtistsCount = 0;
@@ -452,6 +536,26 @@ export async function buildTasteProfile(db, userId) {
 
   const coldStart = seedSongs.length === 0 && seedArtists.length === 0;
 
+  // Build "Rediscover your favorites" from older liked songs not played in recent 10
+  const recentSet = new Set(recentSongIds);
+  const rediscoverSongs = [];
+  for (const like of raw.likes) {
+    const songId = String(like.song_id || "").trim();
+    if (!songId || recentSet.has(songId) || dismissedSongIds.has(songId)) continue;
+    const ageDays = Math.max(0, (now - toTimestamp(like.liked_at, now)) / DAY_MS);
+    if (ageDays < 7 && raw.likes.length > 10) continue;
+    const artists = parseArtistEntries(like.artists);
+    rediscoverSongs.push({
+      id: songId,
+      type: "song",
+      title: String(like.name || "Untitled"),
+      name: String(like.name || "Untitled"),
+      image: like.image || "",
+      artists: { primary: artists.map((a) => ({ id: a.id || undefined, name: a.name })) },
+    });
+    if (rediscoverSongs.length >= 12) break;
+  }
+
   return {
     coldStart,
     seeds: {
@@ -471,6 +575,7 @@ export async function buildTasteProfile(db, userId) {
     },
     recentSongIds: Array.from(recentSongIds),
     knownSongIds: Array.from(knownSongIds),
+    rediscoverSongs,
     stats: {
       likedCount: raw.likes.length,
       followedArtistsCount,
@@ -494,11 +599,19 @@ async function fetchJsonWithTimeout(url, timeoutMs = FETCH_TIMEOUT_MS) {
   }
 }
 
-function rankAndDiversifySongs(candidates, profile, seedIdSet, limit = 16) {
+function rankAndDiversifySongs(
+  candidates,
+  profile,
+  seedIdSet,
+  limit = 16,
+  { excludeIds = new Set(), tastePrefs = null, preferRecentYears = false } = {}
+) {
   const dismissedSongs = new Set(profile.dismissed.songIds);
   const dismissedArtists = new Set(profile.dismissed.artistIds);
+  const dismissedArtistNames = new Set(profile.dismissed.artistNames || []);
   const recentSet = new Set(profile.recentSongIds);
   const knownSet = new Set(profile.knownSongIds);
+  const currentYear = new Date().getFullYear();
 
   const artistScoreById = new Map();
   const artistScoreByName = new Map();
@@ -511,10 +624,22 @@ function rankAndDiversifySongs(candidates, profile, seedIdSet, limit = 16) {
   for (const entry of candidates) {
     const song = normalizeSongCandidate(entry.song);
     if (!song) continue;
-    if (seedIdSet.has(song.id) || dismissedSongs.has(song.id)) continue;
+    if (
+      seedIdSet.has(song.id) ||
+      dismissedSongs.has(song.id) ||
+      excludeIds.has(song.id)
+    ) {
+      continue;
+    }
 
     const primaryArtist = song.artists?.primary?.[0];
     if (primaryArtist?.id && dismissedArtists.has(primaryArtist.id)) continue;
+    if (
+      primaryArtist?.name &&
+      dismissedArtistNames.has(normalizeName(primaryArtist.name))
+    ) {
+      continue;
+    }
 
     const existing = byId.get(song.id);
     if (existing) {
@@ -537,50 +662,99 @@ function rankAndDiversifySongs(candidates, profile, seedIdSet, limit = 16) {
         (a.id && artistScoreById.get(a.id)) ||
         artistScoreByName.get(normalizeName(a.name)) ||
         0;
-      affinityBonus = Math.max(affinityBonus, Math.min(6, aScore * 0.45));
+      affinityBonus = Math.max(affinityBonus, Math.min(6.5, aScore * 0.45));
     }
-    const overlapBonus = Math.min(5, (hitCount - 1) * 2.5);
-    const noveltyBonus = knownSet.has(song.id) ? 0 : 1.8;
-    const recentPenalty = recentSet.has(song.id) ? 3.5 : 0;
+
+    // Consensus overlap bonus when multiple seeds recommend the same track
+    const overlapBonus = Math.min(6, (hitCount - 1) * 2.8);
+    // Language affinity bonus keeps mixes cohesive
+    const songLang = normalizeName(song.language);
+    const langBonus =
+      tastePrefs?.dominantLanguage && songLang === tastePrefs.dominantLanguage
+        ? 1.6
+        : 0;
+    // Era proximity bonus + optional fresh-release boost
+    const songYear = Number(song.year);
+    let yearBonus = 0;
+    if (Number.isFinite(songYear) && songYear >= 1960) {
+      if (preferRecentYears) {
+        yearBonus = songYear >= currentYear - 1 ? 3.5 : -2.0;
+      } else if (
+        tastePrefs?.preferredYear &&
+        Math.abs(songYear - tastePrefs.preferredYear) <= 6
+      ) {
+        yearBonus = 0.8;
+      }
+    }
+
+    const noveltyBonus = knownSet.has(song.id) ? 0 : 2.1;
+    const recentPenalty = recentSet.has(song.id) ? 4.0 : 0;
     const popTiebreak = Math.log10((song.playCount || 0) + 10) * 0.25;
 
     return {
       song,
-      score: sourceWeight + affinityBonus + overlapBonus + noveltyBonus + popTiebreak - recentPenalty,
+      primaryKey: normalizeName(song.artists?.primary?.[0]?.name || song.id),
+      score:
+        sourceWeight +
+        affinityBonus +
+        overlapBonus +
+        langBonus +
+        yearBonus +
+        noveltyBonus +
+        popTiebreak -
+        recentPenalty,
     };
   });
 
   scored.sort((a, b) => b.score - a.score);
 
+  // Diverse MMR-style selection: max 2 per artist AND avoid consecutive same-artist cards
   const artistCounts = new Map();
   const picked = [];
+  const deferred = [];
+
   for (const item of scored) {
     if (picked.length >= limit) break;
-    const primary = normalizeName(item.song.artists?.primary?.[0]?.name || item.song.id);
-    const used = artistCounts.get(primary) || 0;
+    const used = artistCounts.get(item.primaryKey) || 0;
     if (used >= 2) continue;
-    artistCounts.set(primary, used + 1);
-    picked.push(item.song);
+
+    const prevKey = picked.length > 0 ? picked[picked.length - 1]._primaryKey : null;
+    if (prevKey && prevKey === item.primaryKey) {
+      deferred.push(item);
+      continue;
+    }
+
+    artistCounts.set(item.primaryKey, used + 1);
+    picked.push({ ...item.song, _primaryKey: item.primaryKey });
   }
 
-  return picked;
+  for (const item of deferred) {
+    if (picked.length >= limit) break;
+    const used = artistCounts.get(item.primaryKey) || 0;
+    if (used >= 2) continue;
+    artistCounts.set(item.primaryKey, used + 1);
+    picked.push({ ...item.song, _primaryKey: item.primaryKey });
+  }
+
+  return picked.map(({ _primaryKey, ...clean }) => clean);
 }
 
 export async function generateRecommendations(
   db,
   userId,
-  { musicApiUrl = "", refresh = false, dedupe = false } = {}
+  { musicApiUrl = "", refresh = false, dedupe = false, localHour = null } = {}
 ) {
   const baseUrl = String(musicApiUrl || "").trim().replace(/\/+$/, "");
 
   if (dedupe && !refresh && baseUrl) {
-    const key = `${userId}:${baseUrl}`;
+    const key = `${userId}:${baseUrl}:${localHour ?? "auto"}`;
     if (inFlightByUser.has(key)) {
       return inFlightByUser.get(key);
     }
     const promise = generateRecommendationsInternal(db, userId, {
       baseUrl,
       refresh,
+      localHour,
     }).finally(() => {
       inFlightByUser.delete(key);
     });
@@ -588,15 +762,18 @@ export async function generateRecommendations(
     return promise;
   }
 
-  return generateRecommendationsInternal(db, userId, { baseUrl, refresh });
+  return generateRecommendationsInternal(db, userId, {
+    baseUrl,
+    refresh,
+    localHour,
+  });
 }
 
 async function generateRecommendationsInternal(
   db,
   userId,
-  { baseUrl, refresh }
+  { baseUrl, refresh, localHour = null }
 ) {
-
   if (!baseUrl) {
     const profile = await buildTasteProfile(db, userId);
     return {
@@ -625,17 +802,18 @@ async function generateRecommendationsInternal(
   const profile = await buildTasteProfile(db, userId);
   const seedIdSet = new Set(profile.seeds.songs.map((s) => s.id));
   const dismissedArtists = new Set(profile.dismissed.artistIds);
+  const dismissedArtistNames = new Set(profile.dismissed.artistNames || []);
   const followedArtistIds = new Set(
     profile.seeds.artists.filter((a) => a.followed && a.id).map((a) => a.id)
   );
 
   const mixedCandidates = [];
-  const songSeedTop = profile.seeds.songs.slice(0, 3);
-  const artistSeedTop = profile.seeds.artists.slice(0, 3);
+  const songSeedTop = profile.seeds.songs.slice(0, 4);
+  const artistSeedTop = profile.seeds.artists.slice(0, 4);
 
   const songTasks = songSeedTop.map(async (seed) => {
     const res = await fetchJsonWithTimeout(
-      `${baseUrl}/api/songs/${encodeURIComponent(seed.id)}/suggestions?limit=15`
+      `${baseUrl}/api/songs/${encodeURIComponent(seed.id)}/suggestions?limit=16`
     );
     return { seed, list: Array.isArray(res?.data) ? res.data : [] };
   });
@@ -669,92 +847,189 @@ async function generateRecommendationsInternal(
     Promise.all(artistTasks),
   ]);
 
-  let moreLikeShelf = null;
   for (let i = 0; i < songResults.length; i += 1) {
-    const { seed, list } = songResults[i];
+    const { list } = songResults[i];
     for (const s of list) {
-      mixedCandidates.push({ song: s, sourceWeight: 3.4 - i * 0.25 });
-    }
-    if (!moreLikeShelf && list.length >= 4) {
-      const items = rankAndDiversifySongs(
-        list.map((s) => ({ song: s, sourceWeight: 3.2 })),
-        profile,
-        new Set([seed.id]),
-        12
-      );
-      if (items.length >= 4) {
-        moreLikeShelf = {
-          key: "more_like_song",
-          title: `More like ${seed.title}`,
-          subtitle: "Similar tracks and mood",
-          type: "song",
-          items,
-        };
-      }
+      mixedCandidates.push({ song: s, sourceWeight: 3.5 - i * 0.25 });
     }
   }
 
-  let becauseArtistShelf = null;
+  // Consensus-scored similar artists across all favorite artists
   const similarArtistMap = new Map();
   for (let i = 0; i < artistResults.length; i += 1) {
     const { artist, topSongs, similarArtists } = artistResults[i];
     for (const s of topSongs) {
-      mixedCandidates.push({ song: s, sourceWeight: 2.5 - i * 0.2 });
+      mixedCandidates.push({ song: s, sourceWeight: 2.6 - i * 0.2 });
     }
-    if (!becauseArtistShelf && topSongs.length >= 4) {
-      const items = rankAndDiversifySongs(
-        topSongs.map((s) => ({ song: s, sourceWeight: 2.6 })),
-        profile,
-        seedIdSet,
-        12
-      );
-      if (items.length >= 4) {
-        becauseArtistShelf = {
-          key: "because_artist",
-          title: `Because you listen to ${artist.name}`,
-          subtitle: "Top picks connected to your taste",
-          type: "song",
-          items,
-        };
-      }
-    }
+
     for (const sa of similarArtists) {
       const normalized = normalizeArtistCandidate(sa);
       if (!normalized) continue;
       if (
         dismissedArtists.has(normalized.id) ||
+        dismissedArtistNames.has(normalizeName(normalized.name)) ||
         followedArtistIds.has(normalized.id) ||
         normalized.id === artist.id
       ) {
         continue;
       }
-      if (!similarArtistMap.has(normalized.id)) {
-        similarArtistMap.set(normalized.id, normalized);
+      const existing = similarArtistMap.get(normalized.id);
+      if (existing) {
+        existing.hitCount += 1;
+        existing.score += 3.0 + Math.min(3, (artist.score || 1) * 0.25);
+      } else {
+        similarArtistMap.set(normalized.id, {
+          artist: normalized,
+          hitCount: 1,
+          score: 3.0 + Math.min(3, (artist.score || 1) * 0.35),
+        });
       }
     }
   }
 
+  const tastePrefs = getTastePreferences(mixedCandidates);
+  const usedSongIds = new Set();
+  const markUsed = (items) => {
+    for (const item of items) usedSongIds.add(String(item.id));
+  };
+
   const shelves = [];
-  const recommendedItems = rankAndDiversifySongs(mixedCandidates, profile, seedIdSet, 16);
+
+  // 1. Primary personalized blend
+  const recommendedItems = rankAndDiversifySongs(
+    mixedCandidates,
+    profile,
+    seedIdSet,
+    16,
+    { excludeIds: usedSongIds, tastePrefs }
+  );
   if (recommendedItems.length >= 3) {
+    markUsed(recommendedItems);
+    const langTag = tastePrefs.dominantLanguage
+      ? ` · ${tastePrefs.dominantLanguage.charAt(0).toUpperCase()}${tastePrefs.dominantLanguage.slice(1)} & more`
+      : "";
     shelves.push({
       key: "recommended",
       title: "Recommended for you",
-      subtitle: "Personalized from your likes and listening history",
+      subtitle: `Curated from ${Math.max(1, songSeedTop.length)} favorites & ${Math.max(1, artistSeedTop.length)} artists${langTag}`,
       type: "song",
       items: recommendedItems,
     });
   }
 
-  if (becauseArtistShelf) shelves.push(becauseArtistShelf);
-  if (moreLikeShelf) shelves.push(moreLikeShelf);
+  // 2. Time-of-Day Mood Mix tailored with dominant language
+  const slot = getTimeMoodSlot(localHour);
+  const moodQuery = tastePrefs.dominantLanguage
+    ? `${slot.queryTag} ${tastePrefs.dominantLanguage} songs`
+    : `${slot.queryTag} songs`;
+  const moodRes = await fetchJsonWithTimeout(
+    `${baseUrl}/api/search/songs?query=${encodeURIComponent(moodQuery)}&limit=16`
+  );
+  const moodRaw = Array.isArray(moodRes?.data?.results) ? moodRes.data.results : [];
+  const moodItems = rankAndDiversifySongs(
+    moodRaw.map((s) => ({ song: s, sourceWeight: 2.8 })),
+    profile,
+    seedIdSet,
+    14,
+    { excludeIds: usedSongIds, tastePrefs }
+  );
+  if (moodItems.length >= 4) {
+    markUsed(moodItems);
+    shelves.push({
+      key: slot.key,
+      title: slot.title,
+      subtitle: slot.subtitle,
+      type: "song",
+      items: moodItems,
+    });
+  }
 
-  const discoverArtists = Array.from(similarArtistMap.values()).slice(0, 12);
+  // 3. Because you listen to {TopArtist} (strictly deduped across shelves!)
+  for (const { artist, topSongs } of artistResults) {
+    if (topSongs.length < 4) continue;
+    const items = rankAndDiversifySongs(
+      topSongs.map((s) => ({ song: s, sourceWeight: 2.8 })),
+      profile,
+      seedIdSet,
+      12,
+      { excludeIds: usedSongIds, tastePrefs }
+    );
+    if (items.length >= 4) {
+      markUsed(items);
+      shelves.push({
+        key: "because_artist",
+        title: `Because you listen to ${artist.name}`,
+        subtitle: "Tracks connected to your top artist",
+        type: "song",
+        items,
+      });
+      break;
+    }
+  }
+
+  // 4. More like {SeedSong} (strictly deduped!)
+  for (const { seed, list } of songResults) {
+    if (list.length < 4) continue;
+    const items = rankAndDiversifySongs(
+      list.map((s) => ({ song: s, sourceWeight: 3.1 })),
+      profile,
+      new Set([seed.id]),
+      12,
+      { excludeIds: usedSongIds, tastePrefs }
+    );
+    if (items.length >= 4) {
+      markUsed(items);
+      shelves.push({
+        key: "more_like_song",
+        title: `More like ${seed.title}`,
+        subtitle: "Matched mood & sound",
+        type: "song",
+        items,
+      });
+      break;
+    }
+  }
+
+  // 5. Fresh releases matching your taste (recent years)
+  const freshItems = rankAndDiversifySongs(
+    mixedCandidates,
+    profile,
+    seedIdSet,
+    12,
+    { excludeIds: usedSongIds, tastePrefs, preferRecentYears: true }
+  ).filter((s) => Number(s.year) >= new Date().getFullYear() - 1);
+  if (freshItems.length >= 4) {
+    markUsed(freshItems);
+    shelves.push({
+      key: "fresh_for_you",
+      title: "Fresh picks for your taste",
+      subtitle: "Recent drops inspired by who you play",
+      type: "song",
+      items: freshItems,
+    });
+  }
+
+  // 6. Rediscover older favorites (zero extra API calls!)
+  if (Array.isArray(profile.rediscoverSongs) && profile.rediscoverSongs.length >= 4) {
+    shelves.push({
+      key: "rediscover",
+      title: "Rediscover your favorites",
+      subtitle: "Liked songs you haven't played lately",
+      type: "song",
+      items: profile.rediscoverSongs.slice(0, 12),
+    });
+  }
+
+  // 7. Consensus-ranked Artists you might like
+  const discoverArtists = Array.from(similarArtistMap.values())
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 12)
+    .map((entry) => entry.artist);
   if (discoverArtists.length >= 3) {
     shelves.push({
       key: "discover_artists",
       title: "Artists you might like",
-      subtitle: "Based on who you play and follow",
+      subtitle: "Shared by multiple artists you follow & replay",
       type: "artist",
       items: discoverArtists,
     });

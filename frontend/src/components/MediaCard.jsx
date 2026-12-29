@@ -98,16 +98,24 @@ export default function MediaCard({
           artists.slice(0, 3).map((a, idx) => (
             <span key={a?.id || idx}>
               {a?.id ? (
-                <button
-                  type="button"
+                <span
+                  role="link"
+                  tabIndex={0}
                   onClick={(e) => {
                     e.stopPropagation();
                     navigate(`/artist/${a.id}`);
                   }}
-                  className="hover:underline hover:text-zinc-200 cursor-pointer text-left inline"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      navigate(`/artist/${a.id}`);
+                    }
+                  }}
+                  className="hover:underline hover:text-zinc-200 cursor-pointer"
                 >
                   {a.name}
-                </button>
+                </span>
               ) : (
                 <span>{a?.name}</span>
               )}

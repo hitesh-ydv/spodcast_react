@@ -19,9 +19,15 @@ export const getRecommendations = async (c) => {
   try {
     const user = c.get("user");
     const refresh = c.req.query("refresh") === "true";
+    const hourParam = Number(c.req.query("hour"));
+    const localHour =
+      Number.isInteger(hourParam) && hourParam >= 0 && hourParam <= 23
+        ? hourParam
+        : null;
     const result = await generateRecommendations(c.env.music_db, user.id, {
       musicApiUrl: c.env.MUSIC_API_URL || "",
       refresh,
+      localHour,
       dedupe: c.env.RUNTIME === "node",
     });
 

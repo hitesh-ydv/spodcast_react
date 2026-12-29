@@ -12,6 +12,7 @@ import quickPicksRoutes from "./routes/quickPicks.routes.js";
 import recommendationRoutes from "./routes/recommendation.routes.js";
 import userDataRoutes from "./routes/userData.routes.js";
 import userPlaylistsRoutes from "./routes/userPlaylists.routes.js";
+import chatRoutes from "./routes/chat.routes.js";
 import { allowedOrigins } from "./config/cors.js";
 
 export { RoomDurableObject } from "./durable/RoomDurableObject.js";
@@ -44,6 +45,7 @@ app.route("/api/quick-picks", quickPicksRoutes);
 app.route("/api/recommendations", recommendationRoutes);
 app.route("/api/user-data", userDataRoutes);
 app.route("/api/user-playlists", userPlaylistsRoutes);
+app.route("/api/chat", chatRoutes);
 
 app.get("/health", (c) => {
   return c.json({

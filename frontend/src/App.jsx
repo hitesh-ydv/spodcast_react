@@ -36,7 +36,16 @@ function App() {
       localStorage.removeItem("user");
       window.location.href = "/login";
     });
-    return stopListening;
+    const onStorage = (e) => {
+      if (e.key === "token" && !e.newValue && window.location.pathname !== "/login") {
+        window.location.href = "/login";
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      stopListening();
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
 
   useEffect(() => {

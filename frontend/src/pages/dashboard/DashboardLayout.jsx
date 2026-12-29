@@ -10,20 +10,10 @@ import { AudioProvider } from "@/context/AudioContext";
 import { RoomProvider } from "@/context/RoomContext";
 import { useOffline } from "@/context/OfflineProvider";
 import { useUserPlaylists } from "@/context/UserPlaylistsContext";
-import { useAudio } from "@/context/AudioContext";
 
 const PlaylistModal = lazy(() => import("@/components/PlaylistModal"));
-const AudioLabModal = lazy(() => import("@/components/AudioLabModal"));
-
-function AudioLabHost() {
-  const { isAudioLabOpen } = useAudio();
-  if (!isAudioLabOpen) return null;
-  return (
-    <Suspense fallback={null}>
-      <AudioLabModal />
-    </Suspense>
-  );
-}
+const SpodcastChatbot = lazy(() => import("@/components/SpodcastChatbot"));
+const RoomReactionsOverlay = lazy(() => import("@/components/RoomReactionsOverlay"));
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -89,13 +79,16 @@ export default function DashboardLayout() {
 
             <OfflineBanner isOffline={showOfflineBanner} isSlow={isSlowNetwork} />
 
+            <Suspense fallback={null}>
+              <SpodcastChatbot />
+              <RoomReactionsOverlay />
+            </Suspense>
+
             {modalState.open && (
               <Suspense fallback={null}>
                 <PlaylistModal />
               </Suspense>
             )}
-
-            <AudioLabHost />
           </div>
         )}
       </RoomProvider>

@@ -41,8 +41,13 @@ const FILTERS = [
 ];
 
 export default function LeftSidebar() {
-  const { likedSongs, loadingLikes, library, loadingLibrary, toggleLibrary } =
-    useLibrary();
+  const {
+    likedSongs,
+    loadingLikes,
+    library,
+    loadingLibrary,
+    removeFromLibrary,
+  } = useLibrary();
   const {
     playlists: customPlaylists,
     fetchPlaylistDetail,
@@ -611,7 +616,7 @@ export default function LeftSidebar() {
 
                 <ContextMenuContent className="w-52 bg-[#282828] border border-white/10 text-zinc-100 p-1 rounded-md shadow-2xl">
                   <ContextMenuItem
-                    onClick={() => toggleLibrary(item, itemType)}
+                    onClick={() => removeFromLibrary(item, itemType)}
                     className="flex items-center gap-2 text-red-400 focus:bg-red-500/15 focus:text-red-300 rounded px-2.5 py-2 text-xs font-semibold cursor-pointer"
                   >
                     <Trash2 size={14} />

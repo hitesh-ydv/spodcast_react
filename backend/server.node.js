@@ -19,6 +19,7 @@ import quickPicksRoutes from "./src/routes/quickPicks.routes.js";
 import recommendationRoutes from "./src/routes/recommendation.routes.js";
 import userDataRoutes from "./src/routes/userData.routes.js";
 import userPlaylistsRoutes from "./src/routes/userPlaylists.routes.js";
+import chatRoutes from "./src/routes/chat.routes.js";
 import { allowedOrigins as baseAllowedOrigins } from "./src/config/cors.js";
 import { isValidRoomCode } from "./src/utils/response.js";
 import { createD1HttpClient } from "./src/utils/d1Http.js";
@@ -33,6 +34,8 @@ const DATABASE_PATH = path.resolve(
   process.env.DATABASE_PATH || "./data/music.db"
 );
 const MAX_PLAYLIST_ITEMS = 200;
+const MAX_QUEUE_ITEMS = 50;
+const MAX_CHAT_ITEMS = 60;
 const MAX_CACHED_STATEMENTS = 128;
 const WS_HEARTBEAT_MS = 30000;
 const WS_MAX_PAYLOAD_BYTES = 64 * 1024;
@@ -114,6 +117,14 @@ if (wantD1) {
   const recentCols = sqlite.prepare("PRAGMA table_info(recent_played)").all();
   if (!recentCols.some((col) => col.name === "artists")) {
     sqlite.exec("ALTER TABLE recent_played ADD COLUMN artists TEXT DEFAULT ''");
+  }
+
+  // Keep existing SQLite user_preferences compatible with synced Audio Lab prefs
+  const prefCols = new Set(
+    sqlite.prepare("PRAGMA table_info(user_preferences)").all().map((c) => c.name)
+  );
+  if (!prefCols.has("audio_lab_json")) {
+    sqlite.exec("ALTER TABLE user_preferences ADD COLUMN audio_lab_json TEXT DEFAULT NULL");
   }
 
   // Keep existing SQLite users table compatible with Dual-ID schema
@@ -235,11 +246,39 @@ if (wantD1) {
 // ---------------------------------------------------------------------------
 const rooms = new Map();
 
+function sanitizeRoomSong(raw, sender) {
+  const id = String(raw?.id || raw?.song_id || "").trim().slice(0, 128);
+  if (!id) return null;
+  return {
+    id,
+    name: String(raw?.name || raw?.title || "Untitled").trim().slice(0, 180),
+    artists: String(raw?.artists || "").trim().slice(0, 200),
+    image: String(raw?.image || "").trim().slice(0, 600),
+    duration: Number.isFinite(Number(raw?.duration)) ? Number(raw.duration) : 0,
+    addedBy: sender.name,
+    addedById: sender.userId,
+    addedAt: Date.now(),
+    votes: [sender.userId],
+  };
+}
+
+function sortRoomQueue(queue) {
+  return [...queue].sort((a, b) => {
+    const vDiff = (b.votes?.length || 0) - (a.votes?.length || 0);
+    if (vDiff !== 0) return vDiff;
+    return (a.addedAt || 0) - (b.addedAt || 0);
+  });
+}
+
 function getOrCreateRoom(roomId) {
   let room = rooms.get(roomId);
   if (!room) {
     room = {
       sessions: new Map(), // WebSocket -> { userId, name, avatar, joinedAt }
+      hostUserId: null,
+      controlMode: "everyone", // "everyone" | "host"
+      queue: [],
+      chat: [],
       roomState: {
         songId: null,
         songData: null,
@@ -255,6 +294,39 @@ function getOrCreateRoom(roomId) {
   return room;
 }
 
+function ensureRoomHost(room) {
+  const participants = getParticipants(room);
+  if (!participants.length) {
+    room.hostUserId = null;
+    return null;
+  }
+  if (!participants.some((p) => p.userId === room.hostUserId)) {
+    participants.sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
+    room.hostUserId = participants[0].userId;
+    return participants[0];
+  }
+  return null;
+}
+
+function canControlRoom(room, sender) {
+  if (room.controlMode !== "host") return true;
+  return sender.userId === room.hostUserId;
+}
+
+function appendRoomChat(room, roomId, entry) {
+  room.chat = [...room.chat.slice(-(MAX_CHAT_ITEMS - 1)), entry];
+  broadcast(room, roomId, { type: "CHAT_MESSAGE", payload: entry });
+}
+
+function emitRoomSystemChat(room, roomId, text) {
+  appendRoomChat(room, roomId, {
+    id: `sys_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    type: "system",
+    text: String(text || "").slice(0, 200),
+    ts: Date.now(),
+  });
+}
+
 function getComputedTime(room) {
   if (!room.roomState.isPlaying) {
     return room.roomState.currentTime;
@@ -268,6 +340,10 @@ function getComputedState(room) {
     ...room.roomState,
     currentTime: getComputedTime(room),
     serverTime: Date.now(),
+    hostUserId: room.hostUserId,
+    controlMode: room.controlMode,
+    queue: room.queue,
+    chat: room.chat,
   };
 }
 
@@ -300,10 +376,11 @@ function broadcast(room, roomId, message, excludeWs = null) {
   }
 
   if (pruned) {
+    const nextHost = ensureRoomHost(room);
     const participants = getParticipants(room);
     const updateMsg = JSON.stringify({
       type: "PARTICIPANTS_UPDATE",
-      payload: { participants, count: participants.length },
+      payload: { participants, count: participants.length, hostUserId: room.hostUserId },
     });
     for (const [ws] of room.sessions) {
       if (ws.readyState === ws.OPEN) {
@@ -313,6 +390,12 @@ function broadcast(room, roomId, message, excludeWs = null) {
           room.sessions.delete(ws);
         }
       }
+    }
+    if (nextHost) {
+      broadcast(room, roomId, {
+        type: "HOST_UPDATED",
+        payload: { hostUserId: room.hostUserId, hostName: nextHost.name },
+      });
     }
   }
 }
@@ -324,6 +407,7 @@ function broadcastParticipants(room, roomId) {
     payload: {
       participants,
       count: participants.length,
+      hostUserId: room.hostUserId,
     },
   });
 }
@@ -333,7 +417,28 @@ function handleRoomMessage(room, roomId, senderWs, sender, data) {
   const now = Date.now();
 
   switch (type) {
+    case "PING": {
+      if (senderWs.readyState === senderWs.OPEN) {
+        senderWs.send(
+          JSON.stringify({
+            type: "PONG",
+            payload: { clientTs: payload.clientTs || now, serverTime: now },
+          })
+        );
+      }
+      break;
+    }
+
     case "PLAY": {
+      if (!canControlRoom(room, sender)) {
+        senderWs.send(
+          JSON.stringify({
+            type: "ERROR",
+            payload: { code: "HOST_ONLY", message: "Only the host can control playback" },
+          })
+        );
+        break;
+      }
       const { songId, songData, playlist, currentTime = 0 } = payload;
       room.roomState = {
         songId: songId ?? null,
@@ -362,10 +467,14 @@ function handleRoomMessage(room, roomId, senderWs, sender, data) {
         },
         senderWs
       );
+      if (songData?.name) {
+        emitRoomSystemChat(room, roomId, `${sender.name} played "${songData.name}"`);
+      }
       break;
     }
 
     case "PAUSE": {
+      if (!canControlRoom(room, sender)) break;
       const currentTime =
         payload.currentTime !== undefined && Number.isFinite(Number(payload.currentTime))
           ? Number(payload.currentTime)
@@ -388,6 +497,7 @@ function handleRoomMessage(room, roomId, senderWs, sender, data) {
     }
 
     case "RESUME": {
+      if (!canControlRoom(room, sender)) break;
       const currentTime =
         payload.currentTime !== undefined && Number.isFinite(Number(payload.currentTime))
           ? Number(payload.currentTime)
@@ -410,6 +520,7 @@ function handleRoomMessage(room, roomId, senderWs, sender, data) {
     }
 
     case "SEEK": {
+      if (!canControlRoom(room, sender)) break;
       const currentTime = Number.isFinite(Number(payload.currentTime))
         ? Math.max(0, Number(payload.currentTime))
         : 0;
@@ -426,6 +537,136 @@ function handleRoomMessage(room, roomId, senderWs, sender, data) {
         },
         senderWs
       );
+      break;
+    }
+
+    case "QUEUE_ADD": {
+      const song = sanitizeRoomSong(payload.song, sender);
+      if (!song) break;
+      if (room.queue.some((q) => q.id === song.id)) break;
+      if (room.queue.length >= MAX_QUEUE_ITEMS) break;
+      room.queue = sortRoomQueue([...room.queue, song]);
+      broadcast(room, roomId, { type: "QUEUE_UPDATE", payload: { queue: room.queue } });
+      emitRoomSystemChat(room, roomId, `${sender.name} queued "${song.name}"`);
+      break;
+    }
+
+    case "QUEUE_VOTE": {
+      const songId = String(payload.songId || "").trim();
+      if (!songId) break;
+      room.queue = sortRoomQueue(
+        room.queue.map((item) => {
+          if (item.id !== songId) return item;
+          const votes = new Set(item.votes || []);
+          if (votes.has(sender.userId)) votes.delete(sender.userId);
+          else votes.add(sender.userId);
+          return { ...item, votes: Array.from(votes) };
+        })
+      );
+      broadcast(room, roomId, { type: "QUEUE_UPDATE", payload: { queue: room.queue } });
+      break;
+    }
+
+    case "QUEUE_REMOVE": {
+      const songId = String(payload.songId || "").trim();
+      if (!songId) break;
+      const target = room.queue.find((q) => q.id === songId);
+      if (!target) break;
+      if (sender.userId !== room.hostUserId && target.addedById !== sender.userId) break;
+      room.queue = room.queue.filter((q) => q.id !== songId);
+      broadcast(room, roomId, { type: "QUEUE_UPDATE", payload: { queue: room.queue } });
+      break;
+    }
+
+    case "QUEUE_PLAY_NOW": {
+      if (!canControlRoom(room, sender)) break;
+      const songId = String(payload.songId || "").trim();
+      const song = room.queue.find((q) => q.id === songId);
+      if (!song) break;
+      room.queue = room.queue.filter((q) => q.id !== songId);
+      room.roomState = {
+        songId: song.id,
+        songData: song,
+        playlist: room.roomState.playlist,
+        isPlaying: true,
+        currentTime: 0,
+        updatedAt: now,
+        lastActionBy: sender.name,
+      };
+      broadcast(room, roomId, { type: "QUEUE_UPDATE", payload: { queue: room.queue } });
+      broadcast(room, roomId, {
+        type: "PLAY",
+        payload: {
+          songId: song.id,
+          songData: song,
+          playlist: room.roomState.playlist,
+          currentTime: 0,
+          timestamp: now,
+        },
+        sender,
+      });
+      emitRoomSystemChat(room, roomId, `${sender.name} started "${song.name}"`);
+      break;
+    }
+
+    case "CHAT_MESSAGE": {
+      const text = String(payload.text || "").trim().slice(0, 300);
+      if (!text) break;
+      appendRoomChat(room, roomId, {
+        id: `msg_${now}_${Math.random().toString(36).slice(2, 6)}`,
+        type: "user",
+        text,
+        sender: { userId: sender.userId, name: sender.name, avatar: sender.avatar },
+        ts: now,
+      });
+      break;
+    }
+
+    case "SET_CONTROL_MODE": {
+      if (sender.userId !== room.hostUserId) break;
+      const mode = payload.mode === "host" ? "host" : "everyone";
+      room.controlMode = mode;
+      broadcast(room, roomId, { type: "CONTROL_MODE_UPDATED", payload: { controlMode: mode } });
+      emitRoomSystemChat(
+        room,
+        roomId,
+        mode === "host"
+          ? `${sender.name} switched to Host-Only DJ mode`
+          : `${sender.name} opened playback to everyone`
+      );
+      break;
+    }
+
+    case "TRANSFER_HOST": {
+      if (sender.userId !== room.hostUserId) break;
+      const targetId = String(payload.targetUserId || "");
+      const target = getParticipants(room).find((p) => p.userId === targetId);
+      if (!target) break;
+      room.hostUserId = target.userId;
+      broadcast(room, roomId, {
+        type: "HOST_UPDATED",
+        payload: { hostUserId: room.hostUserId, hostName: target.name },
+      });
+      emitRoomSystemChat(room, roomId, `${sender.name} made ${target.name} the host`);
+      break;
+    }
+
+    case "KICK_USER": {
+      if (sender.userId !== room.hostUserId) break;
+      const targetId = String(payload.targetUserId || "");
+      if (!targetId || targetId === sender.userId) break;
+      for (const [ws, sess] of room.sessions) {
+        if (sess.userId === targetId) {
+          try {
+            ws.send(JSON.stringify({ type: "KICKED", payload: { by: sender.name } }));
+            ws.close(4001, "Removed by host");
+          } catch {
+            // ignore
+          }
+          room.sessions.delete(ws);
+        }
+      }
+      broadcastParticipants(room, roomId);
       break;
     }
 
@@ -446,7 +687,12 @@ function handleRoomMessage(room, roomId, senderWs, sender, data) {
       if (!emoji) break;
       broadcast(room, roomId, {
         type: "REACTION",
-        payload: { emoji, sender },
+        payload: {
+          id: `${now}_${Math.random().toString(36).slice(2, 6)}`,
+          emoji,
+          sender,
+        },
+        sender,
       });
       break;
     }
@@ -508,6 +754,8 @@ app.use("*", async (c, next) => {
     GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
     JWT_SECRET: process.env.JWT_SECRET,
     MUSIC_API_URL: process.env.MUSIC_API_URL,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    GEMINI_MODEL: process.env.GEMINI_MODEL,
   };
   await next();
   c.header("X-Content-Type-Options", "nosniff");
@@ -534,6 +782,7 @@ app.route("/api/quick-picks", quickPicksRoutes);
 app.route("/api/recommendations", recommendationRoutes);
 app.route("/api/user-data", userDataRoutes);
 app.route("/api/user-playlists", userPlaylistsRoutes);
+app.route("/api/chat", chatRoutes);
 
 app.get("/health", async (c) => {
   try {
@@ -601,6 +850,9 @@ wss.on("connection", (ws, _req, { roomId, session }) => {
 
   const room = getOrCreateRoom(roomId);
   room.sessions.set(ws, session);
+  if (!room.hostUserId) {
+    room.hostUserId = session.userId;
+  }
 
   ws.send(
     JSON.stringify({
@@ -609,6 +861,10 @@ wss.on("connection", (ws, _req, { roomId, session }) => {
         roomState: getComputedState(room),
         participants: getParticipants(room),
         yourSession: session,
+        hostUserId: room.hostUserId,
+        controlMode: room.controlMode,
+        queue: room.queue,
+        chat: room.chat,
       },
     })
   );
@@ -621,10 +877,12 @@ wss.on("connection", (ws, _req, { roomId, session }) => {
       payload: {
         user: session,
         participants: getParticipants(room),
+        hostUserId: room.hostUserId,
       },
     },
     ws
   );
+  emitRoomSystemChat(room, roomId, `${session.name} joined the room`);
 
   ws.on("message", (raw) => {
     try {
@@ -647,13 +905,25 @@ wss.on("connection", (ws, _req, { roomId, session }) => {
       return;
     }
 
+    const nextHost = ensureRoomHost(room);
     broadcastParticipants(room, roomId);
     broadcast(room, roomId, {
       type: "USER_LEFT",
       payload: {
         user: departingUser,
+        hostUserId: room.hostUserId,
       },
     });
+    if (departingUser?.name) {
+      emitRoomSystemChat(room, roomId, `${departingUser.name} left the session`);
+    }
+    if (nextHost) {
+      broadcast(room, roomId, {
+        type: "HOST_UPDATED",
+        payload: { hostUserId: room.hostUserId, hostName: nextHost.name },
+      });
+      emitRoomSystemChat(room, roomId, `${nextHost.name} is now the host`);
+    }
   };
 
   ws.on("close", cleanup);

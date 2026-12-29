@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS user_preferences (
   repeat_mode TEXT NOT NULL DEFAULT 'off' CHECK(repeat_mode IN ('off', 'all', 'one')),
   volume INTEGER NOT NULL DEFAULT 85 CHECK(volume BETWEEN 0 AND 100),
   right_panel_open INTEGER NOT NULL DEFAULT 1 CHECK(right_panel_open IN (0, 1)),
+  audio_lab_json TEXT DEFAULT NULL,
   updated_at INTEGER NOT NULL,
   FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
 );

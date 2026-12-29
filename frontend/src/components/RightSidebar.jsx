@@ -228,7 +228,7 @@ export default function RightSidebar({ isDrawer = false, onClose } = {}) {
             onClick={() => navigate(`/song/${currentSong.id}`)}
             className="text-[24px] font-extrabold tracking-tight text-white truncate block max-w-full hover:underline cursor-pointer text-left leading-[1.18]"
           >
-            {currentSong.name}
+            {getSongTitle(currentSong)}
           </button>
           <p className="text-[14px] text-[#b3b3b3] truncate mt-1 font-medium">
             {artists.map((a, i) => (
@@ -569,7 +569,7 @@ export default function RightSidebar({ isDrawer = false, onClose } = {}) {
                       >
                         <SmartImage
                           src={songImage}
-                          alt={currentSong.name}
+                          alt={getSongTitle(currentSong)}
                           eager
                           className="w-full h-full object-cover"
                         />
@@ -802,7 +802,7 @@ export default function RightSidebar({ isDrawer = false, onClose } = {}) {
                 <div className="relative w-12 h-12 rounded-[4px] overflow-hidden shrink-0">
                   <SmartImage
                     src={songImage}
-                    alt={currentSong.name}
+                    alt={getSongTitle(currentSong)}
                     className="w-full h-full object-cover"
                   />
                   <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
@@ -824,7 +824,7 @@ export default function RightSidebar({ isDrawer = false, onClose } = {}) {
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-[15px] font-medium leading-[1.25] text-violet-300 truncate">
-                    {currentSong.name}
+                    {getSongTitle(currentSong)}
                   </p>
                   <p className="text-[13px] text-[#b3b3b3] leading-[1.25] truncate mt-0.5">
                     {artists.map((a) => a.name).join(", ") || "Unknown Artist"}

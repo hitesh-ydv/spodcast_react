@@ -16,7 +16,6 @@ import {
   Search,
   Library,
   Loader2,
-  SlidersHorizontal,
   Moon,
 } from "lucide-react";
 import { useAudio } from "@/context/AudioContext";
@@ -109,10 +108,7 @@ export default function FooterPlayer() {
     rightDrawerOpen,
     rightPanelTab,
     toggleRightPanel,
-    eqEnabled,
-    crossfadeSec,
     sleepTimer,
-    openAudioLab,
   } = useAudio();
 
   const { toggleLike, isLiked } = useLibrary();
@@ -484,25 +480,12 @@ export default function FooterPlayer() {
             </button>
           </Tooltip>
 
-          <SleepTimerIcon
-            sleepTimer={sleepTimer}
-            onClick={() => openAudioLab("sleep")}
-          />
-
-          <Tooltip content="Equalizer & Crossfade">
-            <button
-              type="button"
-              onClick={() => openAudioLab("eq")}
-              aria-label="Open Equalizer and Audio Lab"
-              className={`relative p-2 rounded-full transition cursor-pointer ${
-                eqEnabled || crossfadeSec > 0
-                  ? "text-violet-400 bg-violet-500/15"
-                  : "text-zinc-400 hover:text-white hover:bg-white/[0.08]"
-              }`}
-            >
-              <SlidersHorizontal size={16} />
-            </button>
-          </Tooltip>
+          {sleepTimer.mode && (
+            <SleepTimerIcon
+              sleepTimer={sleepTimer}
+              onClick={() => navigate("/settings?tab=sleep")}
+            />
+          )}
 
           <VolumeControl compactOnTablet />
 

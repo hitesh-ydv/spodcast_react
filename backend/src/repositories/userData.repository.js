@@ -1,6 +1,26 @@
 const MAX_RECENT_SEARCHES = 12;
 const MAX_ACTIVITY_ITEMS = 40;
 
+export const DEFAULT_AUDIO_LAB = {
+  eqEnabled: false,
+  eqPreset: "flat",
+  eqGains: [0, 0, 0, 0, 0],
+  crossfadeSec: 0,
+  introSkipSec: 6,
+  bassSwapEnabled: true,
+  silenceTrimEnabled: true,
+  albumGaplessEnabled: true,
+  soundCheckEnabled: true,
+  visualizerEnabled: true,
+  slowedReverbEnabled: false,
+  slowedReverbPreset: "normal",
+  playbackSpeed: 1.0,
+  reverbWet: 0,
+  reverbDecay: 3.2,
+  reverbToneHz: 3600,
+  preservePitch: false,
+};
+
 export const DEFAULT_PREFERENCES = {
   streamQuality: "320",
   downloadQuality: 4,
@@ -12,13 +32,63 @@ export const DEFAULT_PREFERENCES = {
   repeatMode: "off",
   volume: 85,
   rightPanelOpen: true,
+  audioLab: DEFAULT_AUDIO_LAB,
 };
 
 const VALID_STREAM_QUALITIES = new Set(["auto", "96", "160", "320"]);
 const VALID_REPEAT_MODES = new Set(["off", "all", "one"]);
+const VALID_EQ_PRESETS = new Set(["flat", "bass", "vocal", "lofi", "club", "custom"]);
+const VALID_FX_PRESETS = new Set(["normal", "classic", "deep", "hall", "nightcore", "custom"]);
+
+function sanitizeAudioLab(raw, fallback = DEFAULT_AUDIO_LAB) {
+  if (!raw || typeof raw !== "object") return { ...fallback };
+  const base = fallback || DEFAULT_AUDIO_LAB;
+  const gains =
+    Array.isArray(raw.eqGains) && raw.eqGains.length === 5
+      ? raw.eqGains.map((g) => Math.max(-12, Math.min(12, Number(g) || 0)))
+      : [...base.eqGains];
+
+  const clampNum = (val, min, max, def, decimals = 0) => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return def;
+    const c = Math.max(min, Math.min(max, n));
+    if (decimals <= 0) return Math.round(c);
+    const mult = 10 ** decimals;
+    return Math.round(c * mult) / mult;
+  };
+
+  return {
+    eqEnabled: typeof raw.eqEnabled === "boolean" ? raw.eqEnabled : base.eqEnabled,
+    eqPreset: VALID_EQ_PRESETS.has(raw.eqPreset) ? raw.eqPreset : base.eqPreset,
+    eqGains: gains,
+    crossfadeSec: clampNum(raw.crossfadeSec, 0, 12, base.crossfadeSec, 0),
+    introSkipSec: clampNum(raw.introSkipSec, 0, 12, base.introSkipSec, 0),
+    bassSwapEnabled: typeof raw.bassSwapEnabled === "boolean" ? raw.bassSwapEnabled : base.bassSwapEnabled,
+    silenceTrimEnabled: typeof raw.silenceTrimEnabled === "boolean" ? raw.silenceTrimEnabled : base.silenceTrimEnabled,
+    albumGaplessEnabled: typeof raw.albumGaplessEnabled === "boolean" ? raw.albumGaplessEnabled : base.albumGaplessEnabled,
+    soundCheckEnabled: typeof raw.soundCheckEnabled === "boolean" ? raw.soundCheckEnabled : base.soundCheckEnabled,
+    visualizerEnabled: typeof raw.visualizerEnabled === "boolean" ? raw.visualizerEnabled : base.visualizerEnabled,
+    slowedReverbEnabled: typeof raw.slowedReverbEnabled === "boolean" ? raw.slowedReverbEnabled : base.slowedReverbEnabled,
+    slowedReverbPreset: VALID_FX_PRESETS.has(raw.slowedReverbPreset) ? raw.slowedReverbPreset : base.slowedReverbPreset,
+    playbackSpeed: clampNum(raw.playbackSpeed, 0.65, 1.35, base.playbackSpeed, 2),
+    reverbWet: clampNum(raw.reverbWet, 0, 0.85, base.reverbWet, 2),
+    reverbDecay: clampNum(raw.reverbDecay, 0.8, 6.0, base.reverbDecay, 1),
+    reverbToneHz: clampNum(raw.reverbToneHz, 1200, 8000, base.reverbToneHz, 0),
+    preservePitch: typeof raw.preservePitch === "boolean" ? raw.preservePitch : base.preservePitch,
+  };
+}
+
+function parseAudioLabJson(raw) {
+  if (!raw || typeof raw !== "string") return { ...DEFAULT_AUDIO_LAB };
+  try {
+    return sanitizeAudioLab(JSON.parse(raw), DEFAULT_AUDIO_LAB);
+  } catch {
+    return { ...DEFAULT_AUDIO_LAB };
+  }
+}
 
 function rowToPreferences(row) {
-  if (!row) return { ...DEFAULT_PREFERENCES };
+  if (!row) return { ...DEFAULT_PREFERENCES, audioLab: { ...DEFAULT_AUDIO_LAB } };
   return {
     streamQuality: VALID_STREAM_QUALITIES.has(row.stream_quality)
       ? row.stream_quality
@@ -34,30 +104,56 @@ function rowToPreferences(row) {
       : DEFAULT_PREFERENCES.repeatMode,
     volume: Math.min(100, Math.max(0, Number(row.volume ?? 85))),
     rightPanelOpen: row.right_panel_open === undefined ? true : Boolean(row.right_panel_open),
+    audioLab: parseAudioLabJson(row.audio_lab_json),
   };
 }
 
 export async function getUserPreferences(db, userId) {
-  const row = await db
-    .prepare(`
-      SELECT
-        stream_quality,
-        download_quality,
-        autoplay,
-        show_canvas,
-        ambient_colors,
-        show_equalizer,
-        shuffle,
-        repeat_mode,
-        volume,
-        right_panel_open
-      FROM user_preferences
-      WHERE user_id = ?
-    `)
-    .bind(userId)
-    .first();
+  try {
+    const row = await db
+      .prepare(`
+        SELECT
+          stream_quality,
+          download_quality,
+          autoplay,
+          show_canvas,
+          ambient_colors,
+          show_equalizer,
+          shuffle,
+          repeat_mode,
+          volume,
+          right_panel_open,
+          audio_lab_json
+        FROM user_preferences
+        WHERE user_id = ?
+      `)
+      .bind(userId)
+      .first();
 
-  return rowToPreferences(row);
+    return rowToPreferences(row);
+  } catch {
+    // Graceful fallback if DB has not migrated audio_lab_json column yet
+    const row = await db
+      .prepare(`
+        SELECT
+          stream_quality,
+          download_quality,
+          autoplay,
+          show_canvas,
+          ambient_colors,
+          show_equalizer,
+          shuffle,
+          repeat_mode,
+          volume,
+          right_panel_open
+        FROM user_preferences
+        WHERE user_id = ?
+      `)
+      .bind(userId)
+      .first();
+
+    return rowToPreferences(row);
+  }
 }
 
 export async function upsertUserPreferences(db, userId, patch = {}) {
@@ -89,55 +185,112 @@ export async function upsertUserPreferences(db, userId, patch = {}) {
         : current.volume,
     rightPanelOpen:
       typeof patch.rightPanelOpen === "boolean" ? patch.rightPanelOpen : current.rightPanelOpen,
+    audioLab:
+      patch.audioLab && typeof patch.audioLab === "object"
+        ? sanitizeAudioLab(patch.audioLab, current.audioLab || DEFAULT_AUDIO_LAB)
+        : current.audioLab || { ...DEFAULT_AUDIO_LAB },
   };
 
   const now = Date.now();
-  await db
-    .prepare(`
-      INSERT INTO user_preferences (
-        user_id,
-        stream_quality,
-        download_quality,
-        autoplay,
-        show_canvas,
-        ambient_colors,
-        show_equalizer,
-        shuffle,
-        repeat_mode,
-        volume,
-        right_panel_open,
-        updated_at
+  const audioLabJson = JSON.stringify(next.audioLab).slice(0, 4096);
+  try {
+    await db
+      .prepare(`
+        INSERT INTO user_preferences (
+          user_id,
+          stream_quality,
+          download_quality,
+          autoplay,
+          show_canvas,
+          ambient_colors,
+          show_equalizer,
+          shuffle,
+          repeat_mode,
+          volume,
+          right_panel_open,
+          audio_lab_json,
+          updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id)
+        DO UPDATE SET
+          stream_quality = excluded.stream_quality,
+          download_quality = excluded.download_quality,
+          autoplay = excluded.autoplay,
+          show_canvas = excluded.show_canvas,
+          ambient_colors = excluded.ambient_colors,
+          show_equalizer = excluded.show_equalizer,
+          shuffle = excluded.shuffle,
+          repeat_mode = excluded.repeat_mode,
+          volume = excluded.volume,
+          right_panel_open = excluded.right_panel_open,
+          audio_lab_json = excluded.audio_lab_json,
+          updated_at = excluded.updated_at
+      `)
+      .bind(
+        userId,
+        next.streamQuality,
+        next.downloadQuality,
+        next.autoplay ? 1 : 0,
+        next.showCanvas ? 1 : 0,
+        next.ambientColors ? 1 : 0,
+        next.showEqualizer ? 1 : 0,
+        next.shuffle ? 1 : 0,
+        next.repeatMode,
+        next.volume,
+        next.rightPanelOpen ? 1 : 0,
+        audioLabJson,
+        now
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(user_id)
-      DO UPDATE SET
-        stream_quality = excluded.stream_quality,
-        download_quality = excluded.download_quality,
-        autoplay = excluded.autoplay,
-        show_canvas = excluded.show_canvas,
-        ambient_colors = excluded.ambient_colors,
-        show_equalizer = excluded.show_equalizer,
-        shuffle = excluded.shuffle,
-        repeat_mode = excluded.repeat_mode,
-        volume = excluded.volume,
-        right_panel_open = excluded.right_panel_open,
-        updated_at = excluded.updated_at
-    `)
-    .bind(
-      userId,
-      next.streamQuality,
-      next.downloadQuality,
-      next.autoplay ? 1 : 0,
-      next.showCanvas ? 1 : 0,
-      next.ambientColors ? 1 : 0,
-      next.showEqualizer ? 1 : 0,
-      next.shuffle ? 1 : 0,
-      next.repeatMode,
-      next.volume,
-      next.rightPanelOpen ? 1 : 0,
-      now
-    )
-    .run();
+      .run();
+  } catch {
+    await db
+      .prepare(`
+        INSERT INTO user_preferences (
+          user_id,
+          stream_quality,
+          download_quality,
+          autoplay,
+          show_canvas,
+          ambient_colors,
+          show_equalizer,
+          shuffle,
+          repeat_mode,
+          volume,
+          right_panel_open,
+          updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id)
+        DO UPDATE SET
+          stream_quality = excluded.stream_quality,
+          download_quality = excluded.download_quality,
+          autoplay = excluded.autoplay,
+          show_canvas = excluded.show_canvas,
+          ambient_colors = excluded.ambient_colors,
+          show_equalizer = excluded.show_equalizer,
+          shuffle = excluded.shuffle,
+          repeat_mode = excluded.repeat_mode,
+          volume = excluded.volume,
+          right_panel_open = excluded.right_panel_open,
+          updated_at = excluded.updated_at
+      `)
+      .bind(
+        userId,
+        next.streamQuality,
+        next.downloadQuality,
+        next.autoplay ? 1 : 0,
+        next.showCanvas ? 1 : 0,
+        next.ambientColors ? 1 : 0,
+        next.showEqualizer ? 1 : 0,
+        next.shuffle ? 1 : 0,
+        next.repeatMode,
+        next.volume,
+        next.rightPanelOpen ? 1 : 0,
+        now
+      )
+      .run();
+  }
 
   return next;
 }

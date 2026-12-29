@@ -25,22 +25,32 @@ export function decodeHtmlString(str) {
     return str;
   }
 
-  return str.replace(ENTITY_REGEX, (match, entity) => {
-    if (entity[0] === "#") {
-      const code =
-        entity[1] === "x" || entity[1] === "X"
-          ? parseInt(entity.slice(2), 16)
-          : parseInt(entity.slice(1), 10);
+  // Up to 2 passes handles double-encoded strings like "&amp;quot;" -> "&quot;" -> '"'
+  let out = str;
+  for (let pass = 0; pass < 2; pass++) {
+    const next = out.replace(ENTITY_REGEX, (match, entity) => {
+      if (entity[0] === "#") {
+        const code =
+          entity[1] === "x" || entity[1] === "X"
+            ? parseInt(entity.slice(2), 16)
+            : parseInt(entity.slice(1), 10);
 
-      if (!Number.isNaN(code) && code >= 0 && code <= 0x10ffff) {
-        return String.fromCodePoint(code);
+        if (!Number.isNaN(code) && code >= 0 && code <= 0x10ffff) {
+          return String.fromCodePoint(code);
+        }
+        return match;
       }
-      return match;
-    }
 
-    const mapped = NAMED_ENTITIES[entity.toLowerCase()];
-    return mapped !== undefined ? mapped : match;
-  });
+      const mapped = NAMED_ENTITIES[entity.toLowerCase()];
+      return mapped !== undefined ? mapped : match;
+    });
+    if (next === out || !next.includes("&")) {
+      out = next;
+      break;
+    }
+    out = next;
+  }
+  return out;
 }
 
 export function decodeObject(obj) {

@@ -8,12 +8,14 @@ import {
   useState,
 } from "react";
 import { notify } from "@/utils/toast";
+import { DEFAULT_AUDIO_PREFS, sanitizeAudioPrefs } from "@/utils/audioEngine";
 
 const API_URL2 = import.meta.env.VITE_API_URL2;
 
 const LEGACY_KEYS = [
   "user",
   "spodcast:settings",
+  "spodcast:audio-lab",
   "download-quality",
   "spodcast:shuffle",
   "spodcast:repeat",
@@ -21,6 +23,8 @@ const LEGACY_KEYS = [
   "spodcast:recent-searches",
   "userActivity",
 ];
+
+const LEGACY_SESSION_KEYS = ["spodcast:bot-history"];
 
 export const DEFAULT_SETTINGS = {
   streamQuality: "320", // "auto" | "96" | "160" | "320"
@@ -33,12 +37,14 @@ export const DEFAULT_SETTINGS = {
   repeatMode: "off", // "off" | "all" | "one"
   volume: 85,
   rightPanelOpen: true,
+  audioLab: DEFAULT_AUDIO_PREFS,
 };
 
 const SettingsContext = createContext();
 
 export const SettingsProvider = ({ children }) => {
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+  const [settingsHydrated, setSettingsHydrated] = useState(false);
   const [recentSearches, setRecentSearches] = useState([]);
   const [activityItems, setActivityItems] = useState([]);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -90,11 +96,14 @@ export const SettingsProvider = ({ children }) => {
     };
   }, []);
 
-  // Remove legacy user data keys from browser localStorage once
+  // Scrub legacy user data keys from browser storage so zero user data lives in localStorage/sessionStorage
   useEffect(() => {
     try {
       for (const key of LEGACY_KEYS) {
         localStorage.removeItem(key);
+      }
+      for (const key of LEGACY_SESSION_KEYS) {
+        sessionStorage.removeItem(key);
       }
     } catch {
       // Ignore storage errors
@@ -103,7 +112,10 @@ export const SettingsProvider = ({ children }) => {
 
   const bootstrapUserData = useCallback(async () => {
     const token = localStorage.getItem("token");
-    if (!token) return;
+    if (!token) {
+      setSettingsHydrated(true);
+      return;
+    }
 
     try {
       const res = await fetch(`${API_URL2}/api/user-data/bootstrap`, {
@@ -112,7 +124,11 @@ export const SettingsProvider = ({ children }) => {
       const data = await res.json();
       if (data?.success && data.data) {
         if (data.data.preferences) {
-          setSettings({ ...DEFAULT_SETTINGS, ...data.data.preferences });
+          setSettings({
+            ...DEFAULT_SETTINGS,
+            ...data.data.preferences,
+            audioLab: sanitizeAudioPrefs(data.data.preferences.audioLab),
+          });
         }
         if (Array.isArray(data.data.recentSearches)) {
           setRecentSearches(data.data.recentSearches);
@@ -123,6 +139,8 @@ export const SettingsProvider = ({ children }) => {
       }
     } catch {
       // Keep defaults on transient network error
+    } finally {
+      setSettingsHydrated(true);
     }
   }, []);
 
@@ -136,7 +154,14 @@ export const SettingsProvider = ({ children }) => {
       patchTimerRef.current = null;
     }
     pendingPatchRef.current = {};
+    try {
+      for (const key of LEGACY_KEYS) localStorage.removeItem(key);
+      for (const key of LEGACY_SESSION_KEYS) sessionStorage.removeItem(key);
+    } catch {
+      // Ignore
+    }
     setSettings(DEFAULT_SETTINGS);
+    setSettingsHydrated(false);
     setRecentSearches([]);
     setActivityItems([]);
   }, []);
@@ -254,6 +279,7 @@ export const SettingsProvider = ({ children }) => {
   const value = useMemo(
     () => ({
       settings,
+      settingsHydrated,
       updateSetting,
       resetSettings,
       recentSearches,
@@ -270,6 +296,7 @@ export const SettingsProvider = ({ children }) => {
     }),
     [
       settings,
+      settingsHydrated,
       updateSetting,
       resetSettings,
       recentSearches,

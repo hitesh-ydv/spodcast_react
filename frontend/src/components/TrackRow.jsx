@@ -166,13 +166,20 @@ export default function TrackRow({
           {artists.length > 0 ? (
             artists.map((a, i) => (
               <span key={a?.id || `${a?.name}-${i}`}>
-                <button
-                  type="button"
+                <span
+                  role="link"
+                  tabIndex={0}
                   onClick={(e) => handleArtistClick(e, a)}
-                  className="hover:underline hover:text-white cursor-pointer inline transition-colors"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      handleArtistClick(e, a);
+                    }
+                  }}
+                  className="hover:underline hover:text-white cursor-pointer transition-colors"
                 >
                   {a?.name}
-                </button>
+                </span>
                 {i < artists.length - 1 && ", "}
               </span>
             ))

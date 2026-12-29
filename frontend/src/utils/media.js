@@ -1,4 +1,5 @@
 import fallbackImg from "@/assets/playlist_cover.jpg";
+import { decodeHtmlString } from "./decodeHtml";
 
 export function getImageUrl(image, preferred = 2) {
   if (!image) return fallbackImg;
@@ -24,41 +25,61 @@ export function getSongId(song) {
 }
 
 export function getSongTitle(song) {
-  return song?.name || song?.title || "Untitled";
+  return decodeHtmlString(song?.name || song?.title || "Untitled");
+}
+
+function normalizeArtistEntry(entry) {
+  if (typeof entry === "string") {
+    return { name: decodeHtmlString(entry) };
+  }
+  if (entry && typeof entry === "object") {
+    return entry.name
+      ? { ...entry, name: decodeHtmlString(entry.name) }
+      : entry;
+  }
+  return entry;
 }
 
 export function getArtistList(item) {
   if (!item) return [];
 
-  if (Array.isArray(item?.artists?.primary)) return item.artists.primary;
-  if (Array.isArray(item?.artists?.all)) return item.artists.all;
-  if (Array.isArray(item?.more_info?.artistMap?.artists)) {
-    return item.more_info.artistMap.artists;
+  if (Array.isArray(item?.artists?.primary)) {
+    return item.artists.primary.map(normalizeArtistEntry);
   }
-  if (Array.isArray(item?.artists)) return item.artists;
+  if (Array.isArray(item?.artists?.all)) {
+    return item.artists.all.map(normalizeArtistEntry);
+  }
+  if (Array.isArray(item?.more_info?.artistMap?.artists)) {
+    return item.more_info.artistMap.artists.map(normalizeArtistEntry);
+  }
+  if (Array.isArray(item?.artists)) {
+    return item.artists.map(normalizeArtistEntry);
+  }
 
   if (typeof item?.artists === "string" && item.artists.trim()) {
     try {
       const parsed = JSON.parse(item.artists);
-      if (Array.isArray(parsed)) return parsed;
-      if (Array.isArray(parsed?.primary)) return parsed.primary;
+      if (Array.isArray(parsed)) return parsed.map(normalizeArtistEntry);
+      if (Array.isArray(parsed?.primary)) {
+        return parsed.primary.map(normalizeArtistEntry);
+      }
     } catch {
       return item.artists
         .split(",")
-        .map((name) => name.trim())
+        .map((name) => decodeHtmlString(name.trim()))
         .filter(Boolean)
         .map((name) => ({ name }));
     }
   }
 
   if (item?.primaryArtists) {
-    return [{ name: item.primaryArtists }];
+    return [{ name: decodeHtmlString(item.primaryArtists) }];
   }
   if (item?.subtitle) {
-    return [{ name: item.subtitle }];
+    return [{ name: decodeHtmlString(item.subtitle) }];
   }
   if (item?.more_info?.firstname) {
-    return [{ name: item.more_info.firstname }];
+    return [{ name: decodeHtmlString(item.more_info.firstname) }];
   }
   return [];
 }

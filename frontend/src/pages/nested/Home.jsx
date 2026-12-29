@@ -308,23 +308,41 @@ export default function Home() {
       <ScrollContainer
         key={shelf.key}
         title={shelf.title}
-        subtitle={shelf.subtitle}
         headerAction={
-          showRefresh ? (
-            <button
-              type="button"
-              disabled={isRefreshingRecs}
-              onClick={refreshRecommendations}
-              aria-label="Refresh recommendations"
-              title="Refresh recommendations"
-              className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.14] text-[#b3b3b3] hover:text-white flex items-center justify-center transition cursor-pointer disabled:opacity-60 btn-press"
-            >
-              <RefreshCw
-                size={14}
-                className={isRefreshingRecs ? "animate-spin text-violet-300" : ""}
-              />
-            </button>
-          ) : null
+          <div className="flex items-center gap-1.5">
+            {!isArtistShelf && (
+              <button
+                type="button"
+                onClick={() => {
+                  const queue = shelf.items.filter((i) => i?.id);
+                  if (!queue.length) return;
+                  setPlaylistSongs(queue);
+                  playSong(getSongId(queue[0]), queue, true);
+                }}
+                aria-label={`Play all ${shelf.title}`}
+                title="Play Mix"
+                className="h-8 px-3 rounded-full bg-white/[0.08] hover:bg-white text-zinc-200 hover:text-black text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer btn-press"
+              >
+                <Play size={12} fill="currentColor" />
+                Play Mix
+              </button>
+            )}
+            {showRefresh && (
+              <button
+                type="button"
+                disabled={isRefreshingRecs}
+                onClick={refreshRecommendations}
+                aria-label="Refresh recommendations"
+                title="Refresh recommendations"
+                className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.14] text-[#b3b3b3] hover:text-white flex items-center justify-center transition cursor-pointer disabled:opacity-60 btn-press"
+              >
+                <RefreshCw
+                  size={14}
+                  className={isRefreshingRecs ? "animate-spin text-violet-300" : ""}
+                />
+              </button>
+            )}
+          </div>
         }
       >
         {shelf.items.map((item) => {

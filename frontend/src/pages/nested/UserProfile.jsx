@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Heart, Disc3, Users, ListMusic, History } from "lucide-react";
+import { Heart, Disc3, Users, ListMusic, History, Sparkles, ArrowRight } from "lucide-react";
 import { useCurrentUser } from "@/hooks/service";
 import { useLibrary } from "@/context/LibraryContext";
 import { useUserPlaylists } from "@/context/UserPlaylistsContext";
@@ -92,9 +92,35 @@ export default function UserProfile() {
         </div>
       </div>
 
-      <div className="p-4 sm:p-6 md:p-8 2xl:p-10">
-        <h2 className="text-lg font-bold text-white mb-4">Your Library Overview</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-3.5">
+      <div className="p-4 sm:p-6 md:p-8 2xl:p-10 space-y-6">
+        {/* Spodcast Wrapped Banner */}
+        <button
+          type="button"
+          onClick={() => navigate("/wrapped")}
+          className="w-full rounded-2xl p-5 sm:p-6 text-left flex items-center justify-between gap-4 bg-gradient-to-r from-violet-600/35 via-fuchsia-600/25 to-pink-600/25 hover:from-violet-600/45 hover:via-fuchsia-600/35 hover:to-pink-600/35 border border-violet-400/25 transition cursor-pointer group"
+        >
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="w-12 h-12 rounded-2xl studio-gradient-btn flex items-center justify-center shrink-0 shadow-lg">
+              <Sparkles size={22} className="text-white" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-base sm:text-lg font-black text-white truncate">
+                Your Spodcast Wrapped
+              </p>
+              <p className="text-xs sm:text-sm text-zinc-200/80 truncate mt-0.5">
+                Top songs, artists, peak listening clock & downloadable story card
+              </p>
+            </div>
+          </div>
+          <ArrowRight
+            size={20}
+            className="text-white/80 group-hover:translate-x-1 transition-transform shrink-0"
+          />
+        </button>
+
+        <div>
+          <h2 className="text-lg font-bold text-white mb-4">Your Library Overview</h2>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-3.5">
           {stats.map(({ label, value, icon: Icon, to }) => (
             <button
               key={label}
@@ -107,6 +133,7 @@ export default function UserProfile() {
               <p className="text-xs font-medium text-zinc-400 mt-0.5">{label}</p>
             </button>
           ))}
+          </div>
         </div>
       </div>
     </div>

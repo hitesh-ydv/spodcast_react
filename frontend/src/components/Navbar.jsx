@@ -14,6 +14,7 @@ import {
   Compass,
   Share2,
   Download,
+  Sparkles,
 } from "lucide-react";
 import { useSearch } from "@/context/SearchContext";
 import { useLibrary } from "@/context/LibraryContext";
@@ -31,7 +32,6 @@ import BrandMark from "./BrandMark";
 import Tooltip from "./Tooltip";
 
 const RoomModal = lazy(() => import("./RoomModal"));
-const SettingsModal = lazy(() => import("./SettingsModal"));
 
 export default function Navbar() {
   const navigate = useNavigate();
@@ -43,8 +43,8 @@ export default function Navbar() {
   const { clearPlaylistsData } = useUserPlaylists();
   const { clearRecentPlayed } = useRecent();
   const { clearQuickPicksData } = useQuickPicks();
-  const { room } = useRoom();
-  const { isSettingsOpen, openSettings, closeSettings, clearUserData } = useSettings();
+  const { room, unreadChatCount } = useRoom();
+  const { clearUserData } = useSettings();
   const { data: user } = useCurrentUser();
   const { canInstall, isIOS, promptInstall } = usePWAInstall();
 
@@ -134,25 +134,32 @@ export default function Navbar() {
         </button>
       </div>
 
-      {/* Center: Iconic Spotify Home Circle + Responsive Pill Search with Browse */}
-      <div className="flex items-center justify-center gap-2 flex-1 max-w-[540px] xl:max-w-[640px] 2xl:max-w-[760px] min-[1920px]:max-w-[840px] min-w-0">
+      {/* Center: Iconic Spotify Home Circle + Compact Pill Search with Browse */}
+      <div className="flex items-center justify-center gap-2 flex-1 max-w-[440px] xl:max-w-[500px] 2xl:max-w-[560px] min-[1920px]:max-w-[620px] min-w-0">
         <Tooltip content="Home" placement="bottom">
           <button
             type="button"
             onClick={handleGoHome}
             aria-label="Home"
-            className={`hidden md:flex w-11 h-11 lg:w-12 lg:h-12 rounded-full items-center justify-center shrink-0 transition cursor-pointer btn-press ${
+            className={`hidden md:flex w-10 h-10 lg:w-11 lg:h-11 rounded-full items-center justify-center shrink-0 transition cursor-pointer btn-press ${
               isHomePage
                 ? "bg-[#1f1f1f] text-white"
                 : "bg-[#1f1f1f] text-[#b3b3b3] hover:text-white hover:bg-[#2a2a2a] hover:scale-[1.03]"
             }`}
           >
-            <Home size={22} strokeWidth={isHomePage ? 2.4 : 1.9} />
+            <Home size={20} strokeWidth={isHomePage ? 2.4 : 1.9} />
           </button>
         </Tooltip>
 
-        <div className="flex-1 min-w-0 h-10 sm:h-12 flex items-center gap-2 sm:gap-2.5 pl-3 sm:pl-4 pr-2 sm:pr-3 rounded-full bg-[#1f1f1f] hover:bg-[#2a2a2a] focus-within:bg-[#242424] focus-within:ring-2 focus-within:ring-white/85 transition-all duration-150">
-          <Search size={18} className="sm:w-5 sm:h-5 text-[#b3b3b3] shrink-0" />
+        <div
+          onClick={(e) => {
+            if (e.target.closest("button")) return;
+            if (!isSearchPage) navigate("/search");
+            inputRef.current?.focus();
+          }}
+          className="flex-1 min-w-0 h-9 sm:h-11 flex items-center gap-2 pl-3 sm:pl-3.5 pr-2 sm:pr-2.5 rounded-full bg-[#1f1f1f] hover:bg-[#2a2a2a] focus-within:bg-[#242424] focus-within:ring-2 focus-within:ring-white/85 transition-all duration-150 cursor-text"
+        >
+          <Search size={17} className="sm:w-[18px] sm:h-[18px] text-[#b3b3b3] shrink-0" />
 
           <input
             ref={inputRef}
@@ -164,23 +171,24 @@ export default function Navbar() {
             }}
             placeholder="What do you want to play?"
             aria-label="Search music"
-            className="flex-1 min-w-0 bg-transparent text-[13px] sm:text-[14px] font-medium text-white placeholder:text-[#b3b3b3] outline-none"
+            className="flex-1 min-w-0 h-full bg-transparent text-[13px] sm:text-[13.5px] font-medium text-white placeholder:text-[#b3b3b3] outline-none cursor-text"
           />
 
           {query ? (
             <button
               type="button"
               aria-label="Clear search"
-              onClick={() => {
+              onClick={(e) => {
+                e.stopPropagation();
                 setQuery("");
                 inputRef.current?.focus();
               }}
               className="p-1.5 rounded-full text-[#b3b3b3] hover:text-white hover:bg-white/10 transition cursor-pointer"
             >
-              <X size={17} />
+              <X size={16} />
             </button>
           ) : (
-            <kbd className="hidden xl:inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold text-[#9a9a9a] bg-white/[0.06] border border-white/[0.08] rounded shrink-0">
+            <kbd className="hidden xl:inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold text-[#9a9a9a] bg-white/[0.06] border border-white/[0.08] rounded shrink-0 pointer-events-none">
               Ctrl K
             </kbd>
           )}
@@ -190,7 +198,10 @@ export default function Navbar() {
             <Tooltip content="Browse" placement="bottom">
               <button
                 type="button"
-                onClick={handleBrowse}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleBrowse();
+                }}
                 aria-label="Browse categories"
                 className={`p-1 rounded-full transition cursor-pointer hover:scale-105 ${
                   isBrowseActive
@@ -198,7 +209,7 @@ export default function Navbar() {
                     : "text-[#b3b3b3] hover:text-white"
                 }`}
               >
-                <Compass size={20} strokeWidth={isBrowseActive ? 2.4 : 1.9} />
+                <Compass size={18} strokeWidth={isBrowseActive ? 2.4 : 1.9} />
               </button>
             </Tooltip>
           </div>
@@ -233,6 +244,11 @@ export default function Navbar() {
                 <span className="hidden xl:inline tabular-nums">
                   {room.participants?.length || 1}
                 </span>
+                {unreadChatCount > 0 && (
+                  <span className="px-1.5 py-[1px] rounded-full bg-violet-500 text-white text-[10px] font-bold tabular-nums">
+                    {unreadChatCount}
+                  </span>
+                )}
               </>
             ) : (
               <Users size={18} />
@@ -305,6 +321,17 @@ export default function Navbar() {
             <MenuItem>
               <button
                 type="button"
+                onClick={() => navigate("/wrapped")}
+                className="flex w-full items-center justify-between rounded-[4px] px-3 py-2.5 text-[13px] font-medium text-violet-300 data-[focus]:bg-violet-500/15 cursor-pointer"
+              >
+                <span>Spodcast Wrapped</span>
+                <Sparkles size={15} />
+              </button>
+            </MenuItem>
+
+            <MenuItem>
+              <button
+                type="button"
                 onClick={() => navigate("/notifications")}
                 className="flex w-full items-center justify-between rounded-[4px] px-3 py-2.5 text-[13px] font-medium data-[focus]:bg-white/10 cursor-pointer"
               >
@@ -351,7 +378,7 @@ export default function Navbar() {
             <MenuItem>
               <button
                 type="button"
-                onClick={openSettings}
+                onClick={() => navigate("/settings")}
                 className="flex w-full items-center justify-between rounded-[4px] px-3 py-2.5 text-[13px] font-medium data-[focus]:bg-white/10 cursor-pointer"
               >
                 <span>Settings</span>
@@ -381,12 +408,6 @@ export default function Navbar() {
             isOpen={isRoomModalOpen}
             onClose={() => setIsRoomModalOpen(false)}
           />
-        </Suspense>
-      )}
-
-      {isSettingsOpen && (
-        <Suspense fallback={null}>
-          <SettingsModal isOpen={isSettingsOpen} onClose={closeSettings} />
         </Suspense>
       )}
     </header>

@@ -8,7 +8,8 @@ import {
 } from "react";
 import { useLoading } from "../context/LoadingContext";
 import { notify } from "../utils/toast";
-import { getArtistNames, getImageUrl, getSongId } from "../utils/media";
+import { getArtistList, getArtistNames, getImageUrl, getSongId } from "../utils/media";
+import { sendRecommendationSignal } from "../utils/recSignals";
 
 const API_URL = import.meta.env.VITE_API_URL2;
 const LibraryContext = createContext();
@@ -132,6 +133,12 @@ export const LibraryProvider = ({ children }) => {
           throw new Error("Like update failed");
         }
 
+        // Feed real like/unlike affinity signals into the recommendation engine
+        sendRecommendationSignal({
+          event: exists ? "unlike" : "like",
+          artists: getArtistList(song).length ? getArtistList(song) : body.artists,
+        });
+
         notify.success(
           exists ? "Removed from Liked Songs" : "Added to Liked Songs",
           { id: "liked-song" }
@@ -151,7 +158,7 @@ export const LibraryProvider = ({ children }) => {
       const token = localStorage.getItem("token");
       if (!token || !item) return;
 
-      const itemId = String(item.id || item.itemId || item.item_id || "");
+      const itemId = String(item.itemId ?? item.item_id ?? item.id ?? "");
       const type = itemType || item.itemType || item.item_type || item.type;
       if (!itemId || !type) return;
 
@@ -207,6 +214,52 @@ export const LibraryProvider = ({ children }) => {
       } catch {
         setLibrary(previous);
         notify.error("Couldn't update Your Library", { id: "library-item" });
+      } finally {
+        finishLoading();
+      }
+    },
+    [library, startLoading, finishLoading]
+  );
+
+  const removeFromLibrary = useCallback(
+    async (item, itemType) => {
+      const token = localStorage.getItem("token");
+      if (!token || !item) return;
+
+      const itemId = String(item.itemId ?? item.item_id ?? item.id ?? "");
+      const type = itemType || item.itemType || item.item_type || item.type;
+      if (!itemId || !type) return;
+
+      const previous = library;
+      setLibrary((prev) =>
+        prev.filter(
+          (i) =>
+            !(
+              String(i.itemId ?? i.item_id ?? "") === itemId &&
+              (i.itemType || i.item_type) === type
+            )
+        )
+      );
+
+      try {
+        startLoading();
+        const res = await fetch(`${API_URL}/api/library`, {
+          method: "DELETE",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ itemId, itemType: type }),
+        });
+
+        const data = await res.json();
+        if (!data?.success) {
+          throw new Error("Library remove failed");
+        }
+        notify.success("Removed from Your Library", { id: "library-item" });
+      } catch {
+        setLibrary(previous);
+        notify.error("Couldn't remove from Your Library", { id: "library-item" });
       } finally {
         finishLoading();
       }
@@ -299,6 +352,7 @@ export const LibraryProvider = ({ children }) => {
       isAlbumSaved,
       isPlaylistSaved,
       toggleLibrary,
+      removeFromLibrary,
       clearLibraryData,
     }),
     [
@@ -317,6 +371,7 @@ export const LibraryProvider = ({ children }) => {
       isAlbumSaved,
       isPlaylistSaved,
       toggleLibrary,
+      removeFromLibrary,
       clearLibraryData,
     ]
   );

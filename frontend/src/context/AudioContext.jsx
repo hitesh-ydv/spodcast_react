@@ -9,12 +9,20 @@ import {
 } from "react";
 import { useOffline } from "../context/OfflineProvider";
 import { useSettings } from "../context/SettingsContext";
-import { getArtistNames, getImageUrl, getSongId } from "../utils/media";
+import { getArtistList, getArtistNames, getImageUrl, getSongId } from "../utils/media";
+import { sendRecommendationSignal } from "../utils/recSignals";
 import {
+  DEFAULT_AUDIO_PREFS,
   EQ_PRESETS,
+  SLOWED_REVERB_PRESETS,
+  applyAudioElementSpeed,
   audioEngine,
-  loadAudioPrefs,
-  saveAudioPrefs,
+  clampPlaybackSpeed,
+  clampReverbDecay,
+  clampReverbToneHz,
+  clampReverbWet,
+  computeSoundCheckGain,
+  sanitizeAudioPrefs,
 } from "../utils/audioEngine";
 import { notify } from "@/utils/toast";
 
@@ -49,9 +57,11 @@ function pickStreamUrl(songObj, streamQuality) {
 
 export const AudioProvider = ({ children }) => {
   const { triggerSlowNetwork } = useOffline();
-  const { settings, updateSetting } = useSettings();
+  const { settings, settingsHydrated, updateSetting } = useSettings();
 
-  const initialPrefs = useMemo(() => loadAudioPrefs(), []);
+  const initialPrefs = useMemo(() => DEFAULT_AUDIO_PREFS, []);
+  const audioLabHydratedRef = useRef(false);
+  const lastAudioLabJsonRef = useRef("");
 
   const [currentSong, setCurrentSong] = useState(null);
   const [audioUrl, setAudioUrl] = useState("");
@@ -72,8 +82,38 @@ export const AudioProvider = ({ children }) => {
   const [eqPreset, setEqPreset] = useState(initialPrefs.eqPreset);
   const [eqGains, setEqGains] = useState(initialPrefs.eqGains);
   const [crossfadeSec, setCrossfadeSec] = useState(initialPrefs.crossfadeSec);
+  const [introSkipSec, setIntroSkipSec] = useState(initialPrefs.introSkipSec);
+  const [bassSwapEnabled, setBassSwapEnabled] = useState(
+    initialPrefs.bassSwapEnabled
+  );
+  const [silenceTrimEnabled, setSilenceTrimEnabled] = useState(
+    initialPrefs.silenceTrimEnabled
+  );
+  const [albumGaplessEnabled, setAlbumGaplessEnabled] = useState(
+    initialPrefs.albumGaplessEnabled
+  );
+  const [soundCheckEnabled, setSoundCheckEnabled] = useState(
+    initialPrefs.soundCheckEnabled
+  );
   const [visualizerEnabled, setVisualizerEnabled] = useState(
     initialPrefs.visualizerEnabled
+  );
+  const [slowedReverbEnabled, setSlowedReverbEnabled] = useState(
+    initialPrefs.slowedReverbEnabled
+  );
+  const [slowedReverbPreset, setSlowedReverbPreset] = useState(
+    initialPrefs.slowedReverbPreset
+  );
+  const [playbackSpeed, setPlaybackSpeedState] = useState(
+    initialPrefs.playbackSpeed
+  );
+  const [reverbWet, setReverbWetState] = useState(initialPrefs.reverbWet);
+  const [reverbDecay, setReverbDecayState] = useState(initialPrefs.reverbDecay);
+  const [reverbToneHz, setReverbToneHzState] = useState(
+    initialPrefs.reverbToneHz
+  );
+  const [preservePitch, setPreservePitch] = useState(
+    initialPrefs.preservePitch
   );
   const [isAudioLabOpen, setIsAudioLabOpen] = useState(false);
   const [audioLabTab, setAudioLabTab] = useState("eq");
@@ -108,6 +148,12 @@ export const AudioProvider = ({ children }) => {
   const prefetchRef = useRef({ songId: null, songObj: null, url: "" });
   const prefetchInFlightRef = useRef(null);
 
+  // Silence-tail & Sound Check metering refs (zero React re-renders)
+  const silenceHitsRef = useRef(0);
+  const loudnessCacheRef = useRef(new Map()); // songId -> trim linear gain
+  const rmsSamplesRef = useRef({ songId: null, sum: 0, count: 0, lastAt: 0 });
+  const recSignalRef = useRef({ songId: null, startedAt: 0, playSent: false, skipSent: false });
+
   // Sleep timer refs
   const sleepTimerRef = useRef(sleepTimer);
   const sleepFadeTimeoutRef = useRef(null);
@@ -121,11 +167,22 @@ export const AudioProvider = ({ children }) => {
     isShuffle,
     repeatMode,
     crossfadeSec,
+    introSkipSec,
+    bassSwapEnabled,
+    silenceTrimEnabled,
+    albumGaplessEnabled,
+    soundCheckEnabled,
     streamQuality: settings.streamQuality,
     volume,
     isMuted,
     eqEnabled,
     eqGains,
+    slowedReverbEnabled,
+    playbackSpeed,
+    reverbWet,
+    reverbDecay,
+    reverbToneHz,
+    preservePitch,
   });
 
   useEffect(() => {
@@ -135,11 +192,22 @@ export const AudioProvider = ({ children }) => {
       isShuffle,
       repeatMode,
       crossfadeSec,
+      introSkipSec,
+      bassSwapEnabled,
+      silenceTrimEnabled,
+      albumGaplessEnabled,
+      soundCheckEnabled,
       streamQuality: settings.streamQuality,
       volume,
       isMuted,
       eqEnabled,
       eqGains,
+      slowedReverbEnabled,
+      playbackSpeed,
+      reverbWet,
+      reverbDecay,
+      reverbToneHz,
+      preservePitch,
     };
   }, [
     currentSong,
@@ -147,11 +215,22 @@ export const AudioProvider = ({ children }) => {
     isShuffle,
     repeatMode,
     crossfadeSec,
+    introSkipSec,
+    bassSwapEnabled,
+    silenceTrimEnabled,
+    albumGaplessEnabled,
+    soundCheckEnabled,
     settings.streamQuality,
     volume,
     isMuted,
     eqEnabled,
     eqGains,
+    slowedReverbEnabled,
+    playbackSpeed,
+    reverbWet,
+    reverbDecay,
+    reverbToneHz,
+    preservePitch,
   ]);
 
   useEffect(() => {
@@ -168,6 +247,23 @@ export const AudioProvider = ({ children }) => {
     return s.isMuted ? 0 : Math.max(0, Math.min(1, s.volume / 100));
   }, []);
 
+  const getSpeedConfig = useCallback(() => {
+    const s = stateRef.current;
+    if (!s.slowedReverbEnabled || isRoomActiveRef.current) {
+      return { speed: 1.0, preservePitch: true };
+    }
+    return {
+      speed: s.playbackSpeed,
+      preservePitch: s.preservePitch,
+    };
+  }, []);
+
+  const syncPlaybackSpeedToDecks = useCallback(() => {
+    const cfg = getSpeedConfig();
+    applyAudioElementSpeed(deckARef.current, cfg);
+    applyAudioElementSpeed(deckBRef.current, cfg);
+  }, [getSpeedConfig]);
+
   const ensureEngineReady = useCallback(() => {
     const a = deckARef.current;
     const b = deckBRef.current;
@@ -181,6 +277,12 @@ export const AudioProvider = ({ children }) => {
       b.volume = 1;
       audioEngine.setActiveDeckImmediate(activeDeckRef.current);
       audioEngine.setEqGains(stateRef.current.eqGains, stateRef.current.eqEnabled);
+      audioEngine.setReverb({
+        enabled: stateRef.current.slowedReverbEnabled,
+        wet: stateRef.current.reverbWet,
+        decay: stateRef.current.reverbDecay,
+        toneHz: stateRef.current.reverbToneHz,
+      });
       audioEngine.setMasterVolume(getTargetVolume01());
     }
     return ok;
@@ -192,16 +294,92 @@ export const AudioProvider = ({ children }) => {
     audioRef.current = getDeckEl(activeDeck);
   }, [activeDeck, getDeckEl]);
 
-  // Persist Audio Lab preferences
+  // Hydrate Audio Lab prefs from backend database once SettingsContext finishes bootstrap (ZERO localStorage)
   useEffect(() => {
-    saveAudioPrefs({
+    if (!settingsHydrated || audioLabHydratedRef.current) return;
+    const synced = sanitizeAudioPrefs(settings.audioLab);
+    lastAudioLabJsonRef.current = JSON.stringify(synced);
+    audioLabHydratedRef.current = true;
+    setEqEnabled(synced.eqEnabled);
+    setEqPreset(synced.eqPreset);
+    setEqGains(synced.eqGains);
+    setCrossfadeSec(synced.crossfadeSec);
+    setIntroSkipSec(synced.introSkipSec);
+    setBassSwapEnabled(synced.bassSwapEnabled);
+    setSilenceTrimEnabled(synced.silenceTrimEnabled);
+    setAlbumGaplessEnabled(synced.albumGaplessEnabled);
+    setSoundCheckEnabled(synced.soundCheckEnabled);
+    setVisualizerEnabled(synced.visualizerEnabled);
+    setSlowedReverbEnabled(synced.slowedReverbEnabled);
+    setSlowedReverbPreset(synced.slowedReverbPreset);
+    setPlaybackSpeedState(synced.playbackSpeed);
+    setReverbWetState(synced.reverbWet);
+    setReverbDecayState(synced.reverbDecay);
+    setReverbToneHzState(synced.reverbToneHz);
+    setPreservePitch(synced.preservePitch);
+  }, [settingsHydrated, settings.audioLab]);
+
+  // Persist Audio Lab preferences to backend database (debounced via SettingsContext)
+  useEffect(() => {
+    if (!audioLabHydratedRef.current) return;
+    const nextPrefs = {
       eqEnabled,
       eqPreset,
       eqGains,
       crossfadeSec,
+      introSkipSec,
+      bassSwapEnabled,
+      silenceTrimEnabled,
+      albumGaplessEnabled,
+      soundCheckEnabled,
       visualizerEnabled,
-    });
-  }, [eqEnabled, eqPreset, eqGains, crossfadeSec, visualizerEnabled]);
+      slowedReverbEnabled,
+      slowedReverbPreset,
+      playbackSpeed,
+      reverbWet,
+      reverbDecay,
+      reverbToneHz,
+      preservePitch,
+    };
+    const nextJson = JSON.stringify(nextPrefs);
+    if (nextJson === lastAudioLabJsonRef.current) return;
+    lastAudioLabJsonRef.current = nextJson;
+    updateSetting("audioLab", nextPrefs);
+  }, [
+    eqEnabled,
+    eqPreset,
+    eqGains,
+    crossfadeSec,
+    introSkipSec,
+    bassSwapEnabled,
+    silenceTrimEnabled,
+    albumGaplessEnabled,
+    soundCheckEnabled,
+    visualizerEnabled,
+    slowedReverbEnabled,
+    slowedReverbPreset,
+    playbackSpeed,
+    reverbWet,
+    reverbDecay,
+    reverbToneHz,
+    preservePitch,
+    updateSetting,
+  ]);
+
+  // Reset per-deck Sound Check trim immediately when toggled off
+  useEffect(() => {
+    if (!audioEngine.ready) return;
+    if (!soundCheckEnabled) {
+      audioEngine.setDeckTrim("A", 1, 0.15);
+      audioEngine.setDeckTrim("B", 1, 0.15);
+    } else {
+      const currId = getSongId(stateRef.current.currentSong);
+      const cached = currId ? loudnessCacheRef.current.get(currId) : undefined;
+      if (cached) {
+        audioEngine.setDeckTrim(activeDeckRef.current, cached, 0.2);
+      }
+    }
+  }, [soundCheckEnabled]);
 
   // Apply EQ changes smoothly in real time
   useEffect(() => {
@@ -209,6 +387,27 @@ export const AudioProvider = ({ children }) => {
       audioEngine.setEqGains(eqGains, eqEnabled);
     }
   }, [eqGains, eqEnabled]);
+
+  // Apply Slowed + Reverb FX smoothly across both decks in real time
+  useEffect(() => {
+    syncPlaybackSpeedToDecks();
+    if (audioEngine.ready) {
+      audioEngine.setReverb({
+        enabled: slowedReverbEnabled,
+        wet: reverbWet,
+        decay: reverbDecay,
+        toneHz: reverbToneHz,
+      });
+    }
+  }, [
+    slowedReverbEnabled,
+    playbackSpeed,
+    reverbWet,
+    reverbDecay,
+    reverbToneHz,
+    preservePitch,
+    syncPlaybackSpeedToDecks,
+  ]);
 
   // Apply volume/mute changes cleanly through masterGain (or fallback HTMLAudioElement.volume)
   useEffect(() => {
@@ -228,9 +427,13 @@ export const AudioProvider = ({ children }) => {
     syncHandlerRef.current = handler;
   }, []);
 
-  const setRoomActive = useCallback((active) => {
-    isRoomActiveRef.current = Boolean(active);
-  }, []);
+  const setRoomActive = useCallback(
+    (active) => {
+      isRoomActiveRef.current = Boolean(active);
+      syncPlaybackSpeedToDecks();
+    },
+    [syncPlaybackSpeedToDecks]
+  );
 
   const setVolume = useCallback(
     (next) => {
@@ -287,6 +490,85 @@ export const AudioProvider = ({ children }) => {
     setEqPreset("flat");
     setEqGains([0, 0, 0, 0, 0]);
     setEqEnabled(false);
+  }, []);
+
+  // Slowed + Reverb actions
+  const applySlowedReverbPreset = useCallback((presetKey) => {
+    const preset = SLOWED_REVERB_PRESETS[presetKey];
+    if (!preset) return;
+    setSlowedReverbPreset(presetKey);
+    setPlaybackSpeedState(preset.speed);
+    setReverbWetState(preset.reverbWet);
+    setReverbDecayState(preset.reverbDecay);
+    setReverbToneHzState(preset.reverbToneHz);
+    setPreservePitch(preset.preservePitch);
+    setSlowedReverbEnabled(presetKey !== "normal");
+  }, []);
+
+  const toggleSlowedReverb = useCallback(() => {
+    if (slowedReverbEnabled) {
+      setSlowedReverbEnabled(false);
+      notify.info("Slowed + Reverb turned off", { id: "slowed-reverb" });
+      return;
+    }
+    ensureEngineReady();
+    // If still at neutral defaults, flip straight into Classic Slowed + Reverb on 1 tap
+    const isNeutral =
+      playbackSpeed === 1 && reverbWet <= 0.01 && slowedReverbPreset === "normal";
+    if (isNeutral) {
+      const classic = SLOWED_REVERB_PRESETS.classic;
+      setSlowedReverbPreset("classic");
+      setPlaybackSpeedState(classic.speed);
+      setReverbWetState(classic.reverbWet);
+      setReverbDecayState(classic.reverbDecay);
+      setReverbToneHzState(classic.reverbToneHz);
+      setPreservePitch(classic.preservePitch);
+    }
+    setSlowedReverbEnabled(true);
+    notify.success(
+      isNeutral ? "Slowed + Reverb enabled" : "Audio FX enabled",
+      { id: "slowed-reverb" }
+    );
+  }, [slowedReverbEnabled, playbackSpeed, reverbWet, slowedReverbPreset, ensureEngineReady]);
+
+  const setPlaybackSpeed = useCallback((val) => {
+    setSlowedReverbPreset("custom");
+    setPlaybackSpeedState(clampPlaybackSpeed(val));
+    setSlowedReverbEnabled(true);
+  }, []);
+
+  const setReverbWet = useCallback((val) => {
+    setSlowedReverbPreset("custom");
+    setReverbWetState(clampReverbWet(val));
+    setSlowedReverbEnabled(true);
+  }, []);
+
+  const setReverbDecay = useCallback((val) => {
+    setSlowedReverbPreset("custom");
+    setReverbDecayState(clampReverbDecay(val));
+    setSlowedReverbEnabled(true);
+  }, []);
+
+  const setReverbToneHz = useCallback((val) => {
+    setSlowedReverbPreset("custom");
+    setReverbToneHzState(clampReverbToneHz(val));
+    setSlowedReverbEnabled(true);
+  }, []);
+
+  const setSlowedPreservePitch = useCallback((val) => {
+    setSlowedReverbPreset("custom");
+    setPreservePitch(Boolean(val));
+  }, []);
+
+  const resetSlowedReverb = useCallback(() => {
+    const preset = SLOWED_REVERB_PRESETS.normal;
+    setSlowedReverbPreset("normal");
+    setPlaybackSpeedState(preset.speed);
+    setReverbWetState(preset.reverbWet);
+    setReverbDecayState(preset.reverbDecay);
+    setReverbToneHzState(preset.reverbToneHz);
+    setPreservePitch(preset.preservePitch);
+    setSlowedReverbEnabled(false);
   }, []);
 
   const openAudioLab = useCallback((tab = "eq") => {
@@ -487,12 +769,27 @@ export const AudioProvider = ({ children }) => {
         if (prefetchInFlightRef.current !== nextId) return;
         prefetchRef.current = { songId: nextId, songObj, url };
 
-        // Warm up the inactive deck's network buffer silently
+        // Warm up the inactive deck's network buffer silently at the target intro offset
         const inactiveEl = getDeckEl(activeDeckRef.current === "A" ? "B" : "A");
         if (inactiveEl && !isCrossfadingRef.current && inactiveEl.src !== url) {
           inactiveEl.src = url;
           inactiveEl.preload = "auto";
           inactiveEl.load();
+          const skipSec = stateRef.current.introSkipSec || 0;
+          if (skipSec > 0) {
+            const seekWhenReady = () => {
+              if (
+                !isCrossfadingRef.current &&
+                inactiveEl.src === url &&
+                Number.isFinite(inactiveEl.duration) &&
+                inactiveEl.duration >= 45
+              ) {
+                inactiveEl.currentTime = Math.min(skipSec, inactiveEl.duration * 0.2);
+              }
+            };
+            if (inactiveEl.readyState >= 1) seekWhenReady();
+            else inactiveEl.addEventListener("loadedmetadata", seekWhenReady, { once: true });
+          }
         }
       } catch {
         // Ignore silent prefetch errors; normal switch handles fallback
@@ -576,12 +873,19 @@ export const AudioProvider = ({ children }) => {
 
         audioRef.current = targetEl;
         targetEl.src = url;
+        applyAudioElementSpeed(targetEl, getSpeedConfig());
         targetEl.currentTime = Number(startTime) || 0;
+        silenceHitsRef.current = 0;
+        rmsSamplesRef.current = { songId: songObj.id, sum: 0, count: 0, lastAt: 0 };
         if (!audioEngine.ready) {
           targetEl.volume = getTargetVolume01();
         } else {
           targetEl.volume = 1;
           audioEngine.setActiveDeckImmediate(activeDeckRef.current);
+          const trim = stateRef.current.soundCheckEnabled
+            ? loudnessCacheRef.current.get(String(songObj.id)) || 1
+            : 1;
+          audioEngine.setDeckTrim(activeDeckRef.current, trim, 0.12);
         }
 
         setAudioUrl(url);
@@ -642,7 +946,18 @@ export const AudioProvider = ({ children }) => {
       if (toEl.src !== prefetched.url) {
         toEl.src = prefetched.url;
       }
-      toEl.currentTime = 0;
+      applyAudioElementSpeed(toEl, getSpeedConfig());
+      // Jump straight past quiet intro when mixing (only for automatic crossfade, never short interludes <45s)
+      const desiredSkip = Math.max(0, Number(stateRef.current.introSkipSec) || 0);
+      const safeStart =
+        desiredSkip > 0 &&
+        Number.isFinite(toEl.duration) &&
+        toEl.duration >= 45
+          ? Math.min(desiredSkip, toEl.duration * 0.2)
+          : 0;
+      if (Math.abs((toEl.currentTime || 0) - safeStart) > 0.75) {
+        toEl.currentTime = safeStart;
+      }
       toEl.volume = 1;
 
       try {
@@ -653,9 +968,37 @@ export const AudioProvider = ({ children }) => {
         return false;
       }
 
-      audioEngine.resume();
-      audioEngine.rampEqualPowerCrossfade(fromDeck, toDeck, fadeSeconds);
+      // Wait until the incoming deck has actually buffered frames (prevents fade ticking during silent buffering!)
+      if (toEl.readyState < 3) {
+        await new Promise((resolve) => {
+          const done = () => {
+            clearTimeout(timer);
+            toEl.removeEventListener("canplay", done);
+            toEl.removeEventListener("playing", done);
+            resolve();
+          };
+          const timer = setTimeout(done, 1800);
+          toEl.addEventListener("canplay", done, { once: true });
+          toEl.addEventListener("playing", done, { once: true });
+        });
+      }
 
+      audioEngine.resume();
+      const nextTrim = stateRef.current.soundCheckEnabled
+        ? loudnessCacheRef.current.get(String(prefetched.songObj.id)) || 1
+        : 1;
+      audioEngine.setDeckTrim(toDeck, nextTrim, 0.08);
+      audioEngine.rampEqualPowerCrossfade(fromDeck, toDeck, fadeSeconds, {
+        bassSwap: stateRef.current.bassSwapEnabled,
+      });
+
+      silenceHitsRef.current = 0;
+      rmsSamplesRef.current = {
+        songId: prefetched.songObj.id,
+        sum: 0,
+        count: 0,
+        lastAt: 0,
+      };
       activeDeckRef.current = toDeck;
       audioRef.current = toEl;
       setActiveDeck(toDeck);
@@ -680,6 +1023,53 @@ export const AudioProvider = ({ children }) => {
     },
     [getDeckEl, persistLastPlayed]
   );
+
+  // Instant preview trigger so user can audition their exact crossfade + warm mix EQ + low-pass sweep right now
+  const previewMixNow = useCallback(async () => {
+    const curr = stateRef.current.currentSong;
+    const list = stateRef.current.playlistSongs;
+    if (!curr || !list?.length || list.length < 2) {
+      notify.info("Queue at least 2 songs to preview a mix", { id: "mix-preview" });
+      return false;
+    }
+    if (isCrossfadingRef.current) return false;
+    const next = pickNextTrack() || list[0];
+    if (!next || getSongId(next) === getSongId(curr)) {
+      notify.info("Add another song to preview mixing", { id: "mix-preview" });
+      return false;
+    }
+
+    ensureEngineReady();
+    const activeEl = getDeckEl(activeDeckRef.current);
+    if (activeEl?.paused) {
+      try {
+        await activeEl.play();
+        setIsPlaying(true);
+      } catch {
+        // continue
+      }
+    }
+
+    const fadeSec = Math.max(4, stateRef.current.crossfadeSec || 6);
+    if (prefetchRef.current?.songId !== getSongId(next) || !prefetchRef.current?.url) {
+      notify.info("Buffering next track for mix...", { id: "mix-preview" });
+      await prefetchNextSong(next);
+    }
+    const prefetched = prefetchRef.current;
+    if (!prefetched?.url) {
+      notify.error("Couldn't load next track to mix", { id: "mix-preview" });
+      return false;
+    }
+
+    const started = await triggerCrossfade(prefetched, fadeSec);
+    if (started) {
+      notify.success(`Mixing into "${prefetched.songObj.name}" (${fadeSec}s)`, {
+        id: "mix-preview",
+        icon: "🎚️",
+      });
+    }
+    return started;
+  }, [pickNextTrack, ensureEngineReady, getDeckEl, prefetchNextSong, triggerCrossfade]);
 
   // Restore last played song once on mount
   useEffect(() => {
@@ -809,13 +1199,33 @@ export const AudioProvider = ({ children }) => {
 
   const playNext = useCallback(() => {
     if (!playlistSongs?.length || !currentSong) return;
+
+    // Implicit skip signal if user manually skips within 3–20s of track start
+    const tracker = recSignalRef.current;
+    const currId = getSongId(currentSong);
+    const activeEl = getDeckEl(activeDeckRef.current);
+    const listenedSec = activeEl?.currentTime || 0;
+    if (
+      tracker.songId === currId &&
+      !tracker.skipSent &&
+      !tracker.playSent &&
+      listenedSec >= 3 &&
+      listenedSec <= 20
+    ) {
+      tracker.skipSent = true;
+      sendRecommendationSignal({
+        event: "skip",
+        artists: getArtistList(currentSong),
+      });
+    }
+
     const next = pickNextTrack() || playlistSongs[0];
     if (next) {
       playSong(getSongId(next), playlistSongs, true);
     } else {
       setIsPlaying(false);
     }
-  }, [playlistSongs, currentSong, pickNextTrack, playSong]);
+  }, [playlistSongs, currentSong, getDeckEl, pickNextTrack, playSong]);
 
   const playPrevious = useCallback(() => {
     const activeEl = getDeckEl(activeDeckRef.current);
@@ -870,7 +1280,13 @@ export const AudioProvider = ({ children }) => {
 
     const handleWaiting = () => setIsBuffering(true);
     const handleCanPlay = () => setIsBuffering(false);
-    const handlePlay = () => setIsPlaying(true);
+    const handleLoadedMetadata = () => {
+      applyAudioElementSpeed(audio, getSpeedConfig());
+    };
+    const handlePlay = () => {
+      applyAudioElementSpeed(audio, getSpeedConfig());
+      setIsPlaying(true);
+    };
     const handlePause = () => {
       if (!isCrossfadingRef.current) setIsPlaying(false);
     };
@@ -897,11 +1313,65 @@ export const AudioProvider = ({ children }) => {
 
       const {
         crossfadeSec: cfSec,
+        silenceTrimEnabled: trimSilence,
+        albumGaplessEnabled: gaplessAlbum,
+        soundCheckEnabled: useSoundCheck,
+        currentSong: curr,
+        isShuffle: shuf,
         repeatMode: rep,
         playlistSongs: list,
       } = stateRef.current;
 
-      // Dual-deck crossfade prefetch & trigger
+      // Implicit positive play signal after meaningful listening (>=25s or >=40% of track)
+      if (curr?.id && !isCrossfadingRef.current) {
+        const currId = getSongId(curr);
+        const tracker = recSignalRef.current;
+        if (tracker.songId !== currId) {
+          recSignalRef.current = {
+            songId: currId,
+            startedAt: Date.now(),
+            playSent: false,
+            skipSent: false,
+          };
+        } else if (
+          !tracker.playSent &&
+          audio.currentTime >= Math.min(25, Math.max(12, audio.duration * 0.4))
+        ) {
+          tracker.playSent = true;
+          sendRecommendationSignal({
+            event: "play",
+            artists: getArtistList(curr),
+          });
+        }
+      }
+
+      // Lightweight Sound Check RMS sampling (once every ~1.5s, ignores quiet intros/outros)
+      if (useSoundCheck && audioEngine.ready && curr?.id && !isCrossfadingRef.current) {
+        const nowMs = Date.now();
+        const tracker = rmsSamplesRef.current;
+        if (tracker.songId !== curr.id) {
+          rmsSamplesRef.current = { songId: curr.id, sum: 0, count: 0, lastAt: 0 };
+        } else if (nowMs - tracker.lastAt >= 1500 && audio.currentTime > 4 && remaining > 8) {
+          tracker.lastAt = nowMs;
+          const dbfs = audioEngine.getDeckRmsDbfs(activeDeck);
+          if (dbfs !== null && dbfs > -35 && dbfs < 0) {
+            tracker.sum += dbfs;
+            tracker.count += 1;
+            if (tracker.count <= 14) {
+              const avgDbfs = tracker.sum / tracker.count;
+              const trimGain = computeSoundCheckGain(avgDbfs);
+              if (loudnessCacheRef.current.size >= 100) {
+                const oldestKey = loudnessCacheRef.current.keys().next().value;
+                loudnessCacheRef.current.delete(oldestKey);
+              }
+              loudnessCacheRef.current.set(String(curr.id), trimGain);
+              audioEngine.setDeckTrim(activeDeck, trimGain, 0.35);
+            }
+          }
+        }
+      }
+
+      // Apple Music-style dual-deck crossfade with album-gapless respect & silence-tail trim
       if (
         cfSec > 0 &&
         !isRoomActiveRef.current &&
@@ -910,13 +1380,49 @@ export const AudioProvider = ({ children }) => {
         rep !== "one" &&
         list.length > 1
       ) {
-        if (remaining <= cfSec + 10 && remaining > cfSec) {
-          const next = pickNextTrack();
-          if (next) prefetchNextSong(next);
-        } else if (remaining <= cfSec && remaining > 0.4) {
+        const next = pickNextTrack();
+        if (!next) return;
+
+        // Skip crossfade for consecutive tracks from the same album (preserves intentional gapless albums)
+        const currAlbumId = curr?.album?.id;
+        const nextAlbumId = next?.album?.id;
+        const currIdx = list.findIndex((s) => getSongId(s) === getSongId(curr));
+        const nextIdx = list.findIndex((s) => getSongId(s) === getSongId(next));
+        const isConsecutiveSameAlbum =
+          gaplessAlbum &&
+          !shuf &&
+          currAlbumId &&
+          nextAlbumId &&
+          String(currAlbumId) === String(nextAlbumId) &&
+          nextIdx === currIdx + 1;
+        if (isConsecutiveSameAlbum) return;
+
+        const prefetchWindow = Math.max(cfSec + 15, 25);
+        if (remaining <= prefetchWindow && remaining > 0.4) {
+          prefetchNextSong(next);
+        }
+
+        // Detect trailing silence during the final 14s so dead air never sits before the next song
+        let silenceTailHit = false;
+        if (trimSilence && audioEngine.ready && remaining <= 14 && remaining > 0.5) {
+          const tailDbfs = audioEngine.getDeckRmsDbfs(activeDeck);
+          if (tailDbfs !== null && tailDbfs < -40) {
+            silenceHitsRef.current += 1;
+            if (silenceHitsRef.current >= 2) silenceTailHit = true;
+          } else {
+            silenceHitsRef.current = 0;
+          }
+        }
+
+        const shouldTrigger =
+          remaining > 0.4 && (remaining <= cfSec || silenceTailHit);
+        if (shouldTrigger) {
           const prefetched = prefetchRef.current;
-          if (prefetched?.songId && prefetched?.url) {
-            triggerCrossfade(prefetched, Math.min(cfSec, remaining));
+          if (prefetched?.songId === getSongId(next) && prefetched?.url) {
+            const effectiveFade = silenceTailHit
+              ? Math.max(1.2, Math.min(cfSec, 3.5, remaining))
+              : Math.min(cfSec, remaining);
+            triggerCrossfade(prefetched, effectiveFade);
           }
         }
       }
@@ -954,6 +1460,7 @@ export const AudioProvider = ({ children }) => {
 
     audio.addEventListener("waiting", handleWaiting);
     audio.addEventListener("canplay", handleCanPlay);
+    audio.addEventListener("loadedmetadata", handleLoadedMetadata);
     audio.addEventListener("play", handlePlay);
     audio.addEventListener("pause", handlePause);
     audio.addEventListener("timeupdate", handleTimeUpdate);
@@ -962,6 +1469,7 @@ export const AudioProvider = ({ children }) => {
     return () => {
       audio.removeEventListener("waiting", handleWaiting);
       audio.removeEventListener("canplay", handleCanPlay);
+      audio.removeEventListener("loadedmetadata", handleLoadedMetadata);
       audio.removeEventListener("play", handlePlay);
       audio.removeEventListener("pause", handlePause);
       audio.removeEventListener("timeupdate", handleTimeUpdate);
@@ -970,6 +1478,7 @@ export const AudioProvider = ({ children }) => {
   }, [
     activeDeck,
     getDeckEl,
+    getSpeedConfig,
     pickNextTrack,
     prefetchNextSong,
     triggerCrossfade,
@@ -1052,6 +1561,7 @@ export const AudioProvider = ({ children }) => {
       loadingCollectionKey,
       setLoadingCollectionKey,
       playSong,
+      previewMixNow,
       togglePlayPause,
       playNext,
       playPrevious,
@@ -1091,8 +1601,34 @@ export const AudioProvider = ({ children }) => {
       resetEq,
       crossfadeSec,
       setCrossfadeSec,
+      introSkipSec,
+      setIntroSkipSec,
+      bassSwapEnabled,
+      setBassSwapEnabled,
+      silenceTrimEnabled,
+      setSilenceTrimEnabled,
+      albumGaplessEnabled,
+      setAlbumGaplessEnabled,
+      soundCheckEnabled,
+      setSoundCheckEnabled,
       visualizerEnabled,
       setVisualizerEnabled,
+      slowedReverbEnabled,
+      setSlowedReverbEnabled,
+      slowedReverbPreset,
+      applySlowedReverbPreset,
+      toggleSlowedReverb,
+      playbackSpeed,
+      setPlaybackSpeed,
+      reverbWet,
+      setReverbWet,
+      reverbDecay,
+      setReverbDecay,
+      reverbToneHz,
+      setReverbToneHz,
+      preservePitch,
+      setPreservePitch: setSlowedPreservePitch,
+      resetSlowedReverb,
       sleepTimer,
       startSleepTimer,
       cancelSleepTimer,
@@ -1110,6 +1646,7 @@ export const AudioProvider = ({ children }) => {
       activeCollectionKey,
       loadingCollectionKey,
       playSong,
+      previewMixNow,
       togglePlayPause,
       playNext,
       playPrevious,
@@ -1142,7 +1679,27 @@ export const AudioProvider = ({ children }) => {
       setEqBandGain,
       resetEq,
       crossfadeSec,
+      introSkipSec,
+      bassSwapEnabled,
+      silenceTrimEnabled,
+      albumGaplessEnabled,
+      soundCheckEnabled,
       visualizerEnabled,
+      slowedReverbEnabled,
+      slowedReverbPreset,
+      applySlowedReverbPreset,
+      toggleSlowedReverb,
+      playbackSpeed,
+      setPlaybackSpeed,
+      reverbWet,
+      setReverbWet,
+      reverbDecay,
+      setReverbDecay,
+      reverbToneHz,
+      setReverbToneHz,
+      preservePitch,
+      setSlowedPreservePitch,
+      resetSlowedReverb,
       sleepTimer,
       startSleepTimer,
       cancelSleepTimer,

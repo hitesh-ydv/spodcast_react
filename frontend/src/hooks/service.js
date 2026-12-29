@@ -4,23 +4,51 @@ import api from "../api/api";
 
 const API_URL2 = import.meta.env.VITE_API_URL2;
 
+function isJwtFormat(token) {
+  if (!token || typeof token !== "string") return false;
+  const parts = token.trim().split(".");
+  return parts.length === 3 && parts.every((p) => p.length > 0);
+}
+
 export const useCurrentUser = () => {
   const token =
     typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  const validShape = isJwtFormat(token);
 
   return useQuery({
-    queryKey: ["current-user", token],
+    queryKey: ["current-user", validShape ? token : null],
     queryFn: async ({ signal }) => {
       if (!token) return null;
-      const { data } = await axios.get(`${API_URL2}/api/user/me`, {
-        headers: { Authorization: `Bearer ${token}` },
-        signal,
-        timeout: 10000,
-      });
-      return data?.user || null;
+      if (!validShape) {
+        localStorage.removeItem("token");
+        localStorage.removeItem("user");
+        return null;
+      }
+      try {
+        const { data } = await axios.get(`${API_URL2}/api/user/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal,
+          timeout: 10000,
+        });
+        if (!data?.success || !data?.user) {
+          localStorage.removeItem("token");
+          localStorage.removeItem("user");
+          return null;
+        }
+        return data.user;
+      } catch (err) {
+        const status = err?.response?.status;
+        if (status === 401 || status === 403) {
+          localStorage.removeItem("token");
+          localStorage.removeItem("user");
+          return null;
+        }
+        throw err;
+      }
     },
-    enabled: !!token,
-    staleTime: 1000 * 60 * 15,
+    enabled: Boolean(token),
+    retry: false,
+    staleTime: 1000 * 60 * 5,
   });
 };
 
