@@ -1,30 +1,19 @@
 import { Hono } from "hono";
-import { LibraryController } from "../controllers/library.controller.js";
+import {
+  getLibrary,
+  addLibrary,
+  removeLibrary,
+  isSaved,
+} from "../controllers/library.controller.js";
 import { authMiddleware } from "../middleware/auth.js";
 
 const libraryRoutes = new Hono();
 
-// Protect all library routes
 libraryRoutes.use("*", authMiddleware);
 
-libraryRoutes.get("/", async (c) => {
-  const controller = new LibraryController(c.env.music_db);
-  return controller.getLibrary(c);
-});
-
-libraryRoutes.post("/", async (c) => {
-  const controller = new LibraryController(c.env.music_db);
-  return controller.addLibrary(c);
-});
-
-libraryRoutes.delete("/", async (c) => {
-  const controller = new LibraryController(c.env.music_db);
-  return controller.removeLibrary(c);
-});
-
-libraryRoutes.get("/:itemType/:itemId", async (c) => {
-  const controller = new LibraryController(c.env.music_db);
-  return controller.isSaved(c);
-});
+libraryRoutes.get("/", getLibrary);
+libraryRoutes.post("/", addLibrary);
+libraryRoutes.delete("/", removeLibrary);
+libraryRoutes.get("/:itemType/:itemId", isSaved);
 
 export default libraryRoutes;

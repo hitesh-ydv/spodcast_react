@@ -9,6 +9,8 @@ CREATE TABLE IF NOT EXISTS recent_played (
 
     title TEXT NOT NULL,
 
+    artists TEXT DEFAULT '',
+
     image TEXT,
 
     played_at INTEGER NOT NULL,

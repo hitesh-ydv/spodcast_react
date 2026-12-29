@@ -13,3 +13,6 @@ CREATE TABLE IF NOT EXISTS library (
 
     UNIQUE(userId,itemId,itemType)
 );
+
+CREATE INDEX IF NOT EXISTS idx_library_user
+ON library(userId, createdAt DESC);

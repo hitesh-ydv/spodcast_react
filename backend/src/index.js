@@ -8,44 +8,61 @@ import likeRoutes from "./routes/like.routes.js";
 import libraryRoutes from "./routes/library.routes.js";
 import lastPlayed from "./routes/lastPlayed.js";
 import roomRoutes from "./routes/room.routes.js";
+import quickPicksRoutes from "./routes/quickPicks.routes.js";
+import recommendationRoutes from "./routes/recommendation.routes.js";
+import { allowedOrigins } from "./config/cors.js";
 
 export { RoomDurableObject } from "./durable/RoomDurableObject.js";
 
 const app = new Hono();
 
+app.use("*", async (c, next) => {
+  await next();
+  c.header("X-Content-Type-Options", "nosniff");
+});
+
 app.use(
   "*",
   cors({
-    origin: [
-      "http://localhost:5173",
-      "https://spodcast.me",
-      "https://spodcastv2.vercel.app",
-      "https://www.spodcast.me"
-    ],
-    allowMethods: ["GET", "POST", "DELETE", "OPTIONS"],
+    origin: allowedOrigins,
+    allowMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allowHeaders: ["Content-Type", "Authorization"],
+    maxAge: 86400,
   })
 );
 
 app.route("/api/auth", authRoutes);
-
 app.route("/api/user", userRoutes);
-
 app.route("/api/recent", recentRoutes);
-
 app.route("/api/likes", likeRoutes);
-
 app.route("/api/library", libraryRoutes);
-
 app.route("/api/last-played", lastPlayed);
-
 app.route("/api/room", roomRoutes);
+app.route("/api/quick-picks", quickPicksRoutes);
+app.route("/api/recommendations", recommendationRoutes);
+
+app.get("/health", (c) => {
+  return c.json({
+    success: true,
+    status: "ok",
+    runtime: "cloudflare-workers",
+  });
+});
 
 app.get("/", (c) => {
   return c.json({
     success: true,
     message: "Worker Running 🚀",
   });
+});
+
+app.notFound((c) => {
+  return c.json({ success: false, message: "Route not found" }, 404);
+});
+
+app.onError((err, c) => {
+  console.error("Unhandled worker error:", err);
+  return c.json({ success: false, message: "Internal server error" }, 500);
 });
 
 export default app;

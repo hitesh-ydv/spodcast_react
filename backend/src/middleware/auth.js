@@ -1,4 +1,5 @@
 import { jwtVerify } from "jose";
+import { getJwtKey } from "../utils/jwt.js";
 
 export const authMiddleware = async (c, next) => {
   try {
@@ -14,23 +15,27 @@ export const authMiddleware = async (c, next) => {
       );
     }
 
-    const token = authHeader.substring(7);
+    const token = authHeader.slice(7).trim();
+    if (!token) {
+      return c.json({ success: false, message: "Unauthorized" }, 401);
+    }
 
-    const secret = new TextEncoder().encode(c.env.JWT_SECRET);
+    const secret = getJwtKey(c.env.JWT_SECRET);
+    const { payload } = await jwtVerify(token, secret, {
+      algorithms: ["HS256"],
+    });
 
-    const { payload } = await jwtVerify(token, secret);
+    if (!payload?.id) {
+      return c.json({ success: false, message: "Invalid token" }, 401);
+    }
 
     c.set("user", payload);
-
     await next();
-  } catch (err) {
-    console.error("JWT ERROR:", err);
-
+  } catch {
     return c.json(
       {
         success: false,
-        error: err.name,
-        message: err.message,
+        message: "Invalid or expired token",
       },
       401
     );

@@ -1,8 +1,8 @@
 import { Hono } from "hono";
+import { isValidRoomCode } from "../utils/response.js";
 
 const room = new Hono();
 
-// Helper to generate a clean, friendly 6-character room code
 function generateRoomCode() {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let result = "";
@@ -12,7 +12,6 @@ function generateRoomCode() {
   return result;
 }
 
-// POST /api/room/create - Create a new room code
 room.post("/create", async (c) => {
   const roomCode = generateRoomCode();
   return c.json({
@@ -22,7 +21,6 @@ room.post("/create", async (c) => {
   });
 });
 
-// GET /api/room/:roomId/ws - WebSocket endpoint connected to Durable Object
 room.get("/:roomId/ws", async (c) => {
   const upgradeHeader = c.req.header("Upgrade");
   if (upgradeHeader !== "websocket") {
@@ -30,26 +28,35 @@ room.get("/:roomId/ws", async (c) => {
   }
 
   const roomId = c.req.param("roomId").toUpperCase();
+  if (!isValidRoomCode(roomId)) {
+    return c.json({ success: false, message: "Invalid room code" }, 400);
+  }
   if (!c.env.ROOM_DO) {
-    return c.json({ success: false, message: "Durable Object binding (ROOM_DO) not configured" }, 500);
+    return c.json(
+      { success: false, message: "Durable Object binding (ROOM_DO) not configured" },
+      500
+    );
   }
 
   const id = c.env.ROOM_DO.idFromName(roomId);
   const roomObject = c.env.ROOM_DO.get(id);
-
   return roomObject.fetch(c.req.raw);
 });
 
-// GET /api/room/:roomId - Get room status/details
 room.get("/:roomId", async (c) => {
   const roomId = c.req.param("roomId").toUpperCase();
+  if (!isValidRoomCode(roomId)) {
+    return c.json({ success: false, message: "Invalid room code" }, 400);
+  }
   if (!c.env.ROOM_DO) {
-    return c.json({ success: false, message: "Durable Object binding not configured" }, 500);
+    return c.json(
+      { success: false, message: "Durable Object binding not configured" },
+      500
+    );
   }
 
   const id = c.env.ROOM_DO.idFromName(roomId);
   const roomObject = c.env.ROOM_DO.get(id);
-
   return roomObject.fetch(c.req.raw);
 });
 
