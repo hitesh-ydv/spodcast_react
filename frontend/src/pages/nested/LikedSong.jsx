@@ -1,410 +1,175 @@
-import React, { useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom';
-import Loader from '../../components/Loader';
-import DefaultCover from "../../assets/artist.jpg"
-import PlayBtn from "../../assets/playbtn.svg";
-import PauseBtn from "../../assets/pause.svg";
-import PlayWhite from "../../assets/play-white.svg";
-import PauseWhite from "../../assets/pause-white.svg";
-import Like from "../../assets/like.svg";
-import Download from "../../assets/download.svg";
-import { LazyLoadImage } from '@tjoskar/react-lazyload-img';
-import ScrollContainer from '../../layouts/ScrollContainer';
-import fallbackImg from "../../assets/playlist_cover.jpg"; // 👈 your default image path
-import axios from 'axios';
-import { useAudio } from '../../context/AudioContext';
-import { CButton, CTooltip } from '@coreui/react'
-import Bullet from "../../assets/bullet.svg";
-import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react'
-import LoadImage from "../../assets/afterload.png"; // 👈 your default image path
-const API_URL = import.meta.env.VITE_API_URL;
-import { Vibrant } from "node-vibrant/browser";
-import MusicGif from "../../assets/music.gif";
-import { useRecent } from "../../context/RecentContext";
-import { useLibrary } from "../../context/LibraryContext";
-import Artist from './Artist';
-import { motion } from "framer-motion";
+import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Play, Pause, Shuffle, Search, Heart } from "lucide-react";
+import TrackRow from "@/components/TrackRow";
+import LikedCover from "@/components/LikedCover";
+import StudioLoader from "@/components/StudioLoader";
+import DetailBackdrop from "@/components/DetailBackdrop";
+import { buildThemeFromRgb } from "@/utils/extractColor";
+import { useAudio } from "@/context/AudioContext";
+import { useLibrary } from "@/context/LibraryContext";
+import { getSongId } from "@/utils/media";
+import { notify } from "@/utils/toast";
 
-const LikedSong = () => {
-    const { id } = useParams();
-    const [songs, setSongs] = useState([]);
-    const [details, setDetails] = useState([]);
-    const [backgroundColor, setBackgroundColor] = useState('');
-    const [scrollContainerBg, setScrollContainerBg] = useState('');
-    const [error, setError] = useState(null);
-    const imageRef2 = useRef(null);
-    const [loading, setLoading] = useState(true);
+const LIKED_THEME = buildThemeFromRgb({ r: 109, g: 40, b: 217 });
 
-    const {
-        likedSongs,
-        loadingLikes,
-    } = useLibrary();
+export default function LikedSong() {
+  const { likedSongs, loadingLikes, toggleLike } = useLibrary();
+  const {
+    playSong,
+    currentSong,
+    isPlaying,
+    togglePlayPause,
+    setPlaylistSongs,
+    addToQueue,
+  } = useAudio();
+  const navigate = useNavigate();
+  const [filter, setFilter] = useState("");
 
-    console.log("Liked Songs:", likedSongs);
+  const filteredSongs = useMemo(() => {
+    if (!filter.trim()) return likedSongs;
+    const q = filter.trim().toLowerCase();
+    return likedSongs.filter(
+      (s) =>
+        (s.name || "").toLowerCase().includes(q) ||
+        (String(s.artists || "")).toLowerCase().includes(q)
+    );
+  }, [likedSongs, filter]);
 
-    const { recentPlayed, saveToRecent } = useRecent(); // Home
+  if (loadingLikes) return <StudioLoader label="Loading liked songs" />;
 
-    const { playSong, currentSong, isPlaying, togglePlayPause, setPlaylistSongs } = useAudio();
+  const isCurrentInLiked = likedSongs.some(
+    (s) => getSongId(s) === getSongId(currentSong)
+  );
+  const isLikedPlaying = isCurrentInLiked && isPlaying;
 
-    const navigate = useNavigate();
-
-    const extractColorFromImage = async () => {
-        if (!imageRef2.current) return;
-
-        try {
-            const palette = await Vibrant
-                .from(imageRef2.current.src)
-                .getPalette();
-
-            // Spotify-style priority
-            const swatch =
-                palette.DarkVibrant ||
-                palette.Muted ||
-                palette.DarkMuted;
-
-            if (!swatch) return;
-
-            const [r, g, b] = swatch.rgb;
-
-            const gradient = `
-  linear-gradient(
-    180deg,
-    rgba(${r + 20}, ${g + 20}, ${b + 20}, 0.95) 0%,
-    rgba(${r}, ${g}, ${b}, 0.8) 50%,
-    rgba(${r}, ${g}, ${b}, 0.5) 100%
-  )
-`;
-
-            const scrollGradient = `
-    linear-gradient(
-      to bottom,
-      rgba(${r}, ${g}, ${b}, 0.35) 0px,
-      rgba(18,18,18,0.7) 150px,
-      #12121A 100%
-    )
-  `;
-
-            setBackgroundColor(gradient);
-            setScrollContainerBg(scrollGradient);
-
-        } catch (err) {
-            console.error("Vibrant error:", err);
-        }
-    };
-
-    if (loadingLikes) {
-        return <Loader />;
+  const handlePlayAll = () => {
+    if (likedSongs.length === 0) return;
+    setPlaylistSongs(likedSongs);
+    if (isCurrentInLiked) {
+      togglePlayPause();
+    } else {
+      playSong(getSongId(likedSongs[0]), likedSongs, true);
     }
+  };
 
-    if (error) {
-        return (
-            <div className="min-h-screen flex items-center justify-center bg-gray-900">
-                <div className="text-white text-xl">Error: {error}</div>
-            </div>
-        );
-    }
+  const handleShuffle = () => {
+    if (likedSongs.length === 0) return;
+    const shuffled = [...likedSongs].sort(() => Math.random() - 0.5);
+    setPlaylistSongs(shuffled);
+    playSong(getSongId(shuffled[0]), shuffled, true);
+  };
 
-    if (likedSongs.length === 0) {
-        return (
-            <div className="min-h-screen flex items-center justify-center bg-gray-900">
-                <div className="text-white text-xl">
-                    No Liked Songs
-                </div>
-            </div>
-        );
-    }
+  return (
+    <DetailBackdrop theme={LIKED_THEME}>
+      {/* Hero */}
+      <div className="flex flex-col sm:flex-row sm:items-end gap-6 p-6 md:p-8 pt-8 md:pt-10">
+        <LikedCover
+          className="w-44 h-44 md:w-52 md:h-52 rounded-2xl shadow-[0_18px_50px_rgba(0,0,0,0.6)] border border-white/10"
+          iconSize={76}
+        />
 
-    const handleError = (e) => {
-        e.target.onerror = null; // prevent infinite loop
-        e.target.src = fallbackImg; // set default image
-    };
+        <div className="space-y-2">
+          <span className="inline-block text-xs font-bold uppercase tracking-[0.14em] text-violet-200">
+            Playlist
+          </span>
+          <h1 className="text-3xl sm:text-5xl md:text-6xl font-black tracking-tight text-white">
+            Liked Songs
+          </h1>
+          <p className="text-sm font-medium text-zinc-300 tabular-nums">
+            {likedSongs.length} {likedSongs.length === 1 ? "song" : "songs"}
+          </p>
+        </div>
+      </div>
 
-    const handleRecommendedSongClick = (song) => {
-        if (currentSong?.song_id === song.song_id) {
-            togglePlayPause(); // ✅ pause/resume same song
-        } else {
-            playSong(song.song_id); // ✅ play new song
-        }
-    };
-
-
-    const container = {
-        hidden: {},
-        show: {
-            transition: {
-                staggerChildren: 0.12,
-            },
-        },
-    };
-
-    const item = {
-        hidden: { opacity: 0, y: 20 },
-        show: {
-            opacity: 1,
-            y: 0,
-            transition: { duration: 0.5, ease: "easeOut" },
-        },
-    };
-
-
-
-    return (
-        <div className="text-white transition-all duration-500 w-full">
-
-
-
-            <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ duration: 0.6 }}
-                style={{
-                    background: backgroundColor,
-                    transition: "background 1.5s ease", // ✅ smooth gradient change
-                }}
-                className="relative flex items-end gap-8 px-7 py-7 bg-opacity-30 w-full max-w-full"
-            >
-                {/* 🎵 IMAGE */}
-                <motion.div
-                    initial={{ opacity: 0, y: 30 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.6 }}
-                    whileHover={{ scale: 1.05 }}
-                    className="flex-shrink-0"
-                >
-                    <img
-                        ref={imageRef2}
-                        src="https://misc.scdn.co/liked-songs/liked-songs-640.jpg"
-                        className="w-50 h-50 rounded-sm object-cover shadow-[0_8px_30px_rgba(0,0,0,0.8)]"
-                        onLoad={extractColorFromImage}
-                        onError={handleError}
-                        crossOrigin="anonymous"
-                    />
-                </motion.div>
-
-                {/* 📝 TEXT */}
-                <motion.div
-                    variants={container}
-                    initial="hidden"
-                    animate="show"
-                    className="max-w-full"
-                >
-                    <motion.span variants={item} className="text-md font-bold">
-                        Playlist
-                    </motion.span>
-
-                    <motion.h1
-                        variants={item}
-                        className="text-6xl font-black mb-3 mt-3 line-clamp-1 leading-none"
-                    >
-                        Liked Songs
-                    </motion.h1>
-
-                    <motion.div
-                        variants={item}
-                        className="mb-0 flex flex-row items-center gap-2 mt-1"
-                    >
-                        <span className="text-sm text-[#adadad] font-medium">
-                            {likedSongs.length}{" "}
-                            {likedSongs.length === 1 ? "song" : "songs"}
-                        </span>
-                    </motion.div>
-                </motion.div>
-            </motion.div>
-
-            <motion.div
-                className="w-full pt-6 min-h-screen"
-                style={{
-                    background: scrollContainerBg,
-                    height: "100%",
-                }}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{
-                    duration: 0.6,
-                    ease: "easeOut",
-                }}
-            >
-                <div className='px-6 py-1 flex items-center gap-4'>
-                    <button
-                        onClick={() => {
-                            //saveToRecent(details)
-                            // If no song is playing or the current song is not in this playlist
-                            const isCurrentInPlaylist = likedSongs.some(s => s.id === currentSong?.id);
-                            setPlaylistSongs(likedSongs); // update context with current playlist songs
-
-                            if (!currentSong || !isCurrentInPlaylist) {
-                                // Play first song of this playlist
-                                if (likedSongs.length > 0) {
-                                    playSong(likedSongs[0].id, likedSongs); // pass playlist songs to context
-                                }
-                            } else {
-                                // Toggle play/pause of current song
-                                togglePlayPause();
-                            }
-                        }}
-                        className="bg-gradient-to-br from-purple-500 to-blue-500 rounded-full px-2.5 py-2.5 hover:brightness-150 cursor-pointer flex items-center justify-center transition-transform duration-200 hover:scale-105"
-                    >
-                        <img
-                            src={
-                                likedSongs.some(s => s.id === currentSong?.id) && isPlaying
-                                    ? PauseBtn
-                                    : PlayBtn
-                            }
-                            alt={
-                                likedSongs.some(s => s.id === currentSong?.id) && isPlaying
-                                    ? "Pause"
-                                    : "Play"
-                            }
-                            className="h-8 w-8"
-                        />
-                    </button>
-
-                    <Menu>
-                        <MenuButton
-                            className="rounded-full px-2 py-2 cursor-pointer flex items-center justify-center"
-                        >
-                            <img src={Bullet} alt="Bullet" className="h-9 w-9" />
-                        </MenuButton>
-
-                        <MenuItems
-                            anchor="right end"
-                            className="w-48 origin-top-right rounded-sm border border-white/5 bg-[#282828] p-1 text-sm/6 text-white transition duration-100 ease-out [--anchor-gap:--spacing(1)] focus:outline-none data-closed:scale-95"
-                        >
-                            <MenuItem>
-                                <button className="group flex w-full font-semibold text-base items-center gap-2 rounded-sm px-3 py-1.5 data-focus:bg-white/10">
-                                    Add to Library
-                                </button>
-                            </MenuItem>
-                            <MenuItem>
-                                <button className="group flex w-full font-semibold text-base items-center gap-2 rounded-sm px-3 py-1.5 data-focus:bg-white/10">
-                                    Share
-                                </button>
-                            </MenuItem>
-
-                        </MenuItems>
-                    </Menu>
-                </div>
-
-                {likedSongs.length !== 0 && (
-                    <ScrollContainer title={false} icons={false} direction="col">
-                        {likedSongs.map((song, index) => {
-                            const isCurrent =
-                                currentSong?.song_id === song.song_id ||
-                                currentSong?.id === song.song_id;
-                            const isCurrentPlaying = isCurrent && isPlaying;
-
-                            let artists = [];
-
-                            try {
-                                const parsed =
-                                    typeof song.artists === "string"
-                                        ? JSON.parse(song.artists)
-                                        : song.artists;
-
-                                if (Array.isArray(parsed)) {
-                                    artists = parsed;
-                                } else if (parsed?.primary) {
-                                    artists = parsed.primary;
-                                } else if (parsed) {
-                                    artists = [parsed];
-                                }
-                            } catch (err) {
-                                console.error("Artists parse error:", err, song.artists);
-                            }
-
-                            console.log(song.artists);
-                            console.log(typeof song.artists);
-
-                            return (
-                                <div
-                                    key={song.song_id}
-                                    onClick={() => {
-                                        handleRecommendedSongClick(song);
-                                        setPlaylistSongs(songs);
-                                    }}
-                                    className={`recommended-cont2 relative p-2.5 rounded flex items-center justify-between  cursor-pointer
-                    ${isCurrent ? "bg-[rgba(124,77,255,0.2)]" : "hover:bg-[rgba(124,77,255,0.1)]"}`}
-                                >
-
-                                    <div className='flex flex-row items-center gap-4 '>
-                                        <p className='text-[16px] ml-1 text-[#A0A0B2] truncate font-medium z-20'>{index + 1}.</p>
-                                        {/* Image Container */}
-                                        <div className="relative">
-                                            <LazyLoadImage
-                                                defaultImage={LoadImage}
-                                                image={song.image || fallbackImg}
-                                                className="w-11 h-11 rounded"
-                                                onError={handleError}
-                                                draggable={false}
-                                                onDragStart={(e) => e.preventDefault()}
-                                            />
-
-                                            {/* GIF Overlay (visible when NOT hovered & song playing) */}
-                                            {isCurrentPlaying && (
-                                                <div className="absolute inset-0 flex items-center justify-center bg-black/40 rounded">
-                                                    <img
-                                                        src={MusicGif}
-                                                        alt="playing"
-                                                        className="w-4 h-4 object-contain"
-                                                    />
-                                                </div>
-                                            )}
-
-
-
-                                            {/* ▶️ Play/Pause Button */}
-                                            <button
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    handleRecommendedSongClick(song);
-                                                    setPlaylistSongs(songs);
-                                                }}
-                                                className={`play-btn rounded ${isCurrentPlaying ? "visible" : ""}`}
-                                            >
-
-                                                <img
-                                                    src={isCurrentPlaying ? PauseWhite : PlayWhite}
-                                                    alt={isCurrentPlaying ? "Pause" : "Play"}
-                                                    className="max-h-6 max-w-6"
-                                                />
-                                            </button>
-                                        </div>
-
-                                        {/* Song Info */}
-                                        <div className="flex flex-col min-w-0">
-                                            <h1
-                                                onClick={(e) => {
-                                                    navigate(`/song/${song.song_id}`);
-                                                    e.stopPropagation();
-                                                }}
-                                                className={`inline-block cursor-pointer text-md font-medium truncate ${isCurrent ? "text-[#7C4DFF]" : "text-white hover:underline"
-                                                    }`}
-                                            >
-                                                {song.name}
-                                            </h1>
-
-                                            <p className="text-sm text-[#A0A0B2] line-clamp-2 font-medium">
-                                                {song.artists ? (
-                                                    song.artists
-                                                ) : (
-                                                    <span>Unknown Artist</span>
-                                                )}
-                                            </p>
-                                        </div>
-                                    </div>
-
-
-                                </div>
-
-                            );
-                        })}
-                    </ScrollContainer>
+      <div className="relative" style={{ background: LIKED_THEME.contentScrim }}>
+      {likedSongs.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-24 px-6 text-center">
+          <div className="w-16 h-16 rounded-2xl bg-violet-500/15 border border-violet-500/20 flex items-center justify-center text-violet-400 mb-4">
+            <Heart size={28} />
+          </div>
+          <h2 className="text-xl font-bold text-white">No liked songs yet</h2>
+          <p className="text-sm text-zinc-400 mt-1 mb-6 max-w-sm">
+            Tap the heart icon on any track to build your personal favorites collection.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate("/search")}
+            className="px-5 py-2.5 rounded-full studio-gradient-btn text-white text-sm font-semibold cursor-pointer"
+          >
+            Find songs
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* Action + Filter Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-4 px-6 md:px-8 pt-4 pb-5">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={handlePlayAll}
+                aria-label={isLikedPlaying ? "Pause liked songs" : "Play liked songs"}
+                className="w-13 h-13 rounded-full studio-gradient-btn text-white flex items-center justify-center hover:scale-105 active:scale-95 transition cursor-pointer"
+              >
+                {isLikedPlaying ? (
+                  <Pause size={22} fill="currentColor" />
+                ) : (
+                  <Play size={22} fill="currentColor" className="translate-x-[1px]" />
                 )}
+              </button>
 
-            </motion.div>
+              <button
+                type="button"
+                onClick={handleShuffle}
+                aria-label="Shuffle liked songs"
+                className="w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 flex items-center justify-center transition cursor-pointer"
+              >
+                <Shuffle size={18} />
+              </button>
+            </div>
 
-        </div >
-    )
+            <div className="flex items-center gap-2 h-9 px-3 rounded-full bg-white/[0.06] border border-white/[0.06] focus-within:border-violet-500/50 w-full sm:w-64">
+              <Search size={14} className="text-zinc-400 shrink-0" />
+              <input
+                type="text"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder="Search in Liked Songs"
+                className="w-full bg-transparent text-xs text-white placeholder:text-zinc-500 outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="px-4 md:px-6 space-y-1">
+            {filteredSongs.map((song, idx) => {
+              const sid = getSongId(song);
+              const isCurrent = getSongId(currentSong) === sid;
+              return (
+                <TrackRow
+                  key={sid}
+                  song={song}
+                  index={idx}
+                  isCurrent={isCurrent}
+                  isPlaying={isPlaying}
+                  isLiked
+                  onPlay={() => {
+                    setPlaylistSongs(filteredSongs);
+                    if (isCurrent) togglePlayPause();
+                    else playSong(sid, filteredSongs, true);
+                  }}
+                  onToggleLike={toggleLike}
+                  onAddToQueue={(s) => {
+                    const added = addToQueue(s);
+                    if (added) notify.success("Added to queue", { id: "queue" });
+                    else notify.info("Already in queue", { id: "queue" });
+                  }}
+                />
+              );
+            })}
+          </div>
+        </>
+      )}
+      </div>
+    </DetailBackdrop>
+  );
 }
-
-export default LikedSong;

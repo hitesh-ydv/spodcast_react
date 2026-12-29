@@ -1,32 +1,35 @@
-import React from "react";
+import { WifiOff, RefreshCw } from "lucide-react";
+import BrandMark from "./BrandMark";
 
-const MaintenanceModal = ({ isOpen }) => {
+export default function MaintenanceModal({ isOpen, onRetry }) {
   if (!isOpen) return null;
 
   return (
-    <div className="bg-[#1e1e1e] text-white w-[90%] max-w-md rounded-2xl shadow-2xl p-8 text-center border border-gray-700">
-
-      {/* Logo / App Name */}
-      <h1 className="text-3xl font-bold bg-gradient-to-br from-purple-500 to-blue-500 bg-clip-text text-transparent mb-2">
-        Spodcast
-      </h1>
-
-      {/* Title */}
-      <h2 className="text-xl font-semibold mb-4">
-        🚧 App Under Maintenance
-      </h2>
-
-      {/* Message */}
-      <p className="text-[#A0A0B2] mb-6">
-        We are currently experiencing a technical issue.
-        We are working hard to fix it.
-      </p>
-
-      <div className="text-sm text-gray-500">
-        Please check back later.
+    <div className="bg-[#181818] text-white w-full max-w-md rounded-xl shadow-2xl p-8 text-center border border-white/10 space-y-5">
+      <div className="flex justify-center">
+        <BrandMark size={48} />
       </div>
+
+      <div className="space-y-2">
+        <h1 className="text-xl font-bold flex items-center justify-center gap-2">
+          <WifiOff size={18} className="text-violet-400" />
+          Can't reach the server
+        </h1>
+        <p className="text-zinc-400 text-sm leading-relaxed">
+          The API appears to be offline or undergoing maintenance. Please try again in a moment.
+        </p>
+      </div>
+
+      {onRetry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full studio-gradient-btn text-white text-sm font-semibold cursor-pointer"
+        >
+          <RefreshCw size={15} />
+          Retry Connection
+        </button>
+      )}
     </div>
   );
-};
-
-export default MaintenanceModal;
+}

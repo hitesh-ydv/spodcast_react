@@ -1,19 +1,29 @@
-import { createContext, useContext, useEffect, useRef, useState, useCallback } from "react";
-import toast from "react-hot-toast";
-import { useAudio } from "./AudioContext";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import axios from "axios";
+import { useAudio } from "./AudioContext";
+import { useCurrentUser } from "@/hooks/service";
+import { notify } from "@/utils/toast";
 
 const RoomContext = createContext();
-
 const API_URL2 = import.meta.env.VITE_API_URL2 || "http://127.0.0.1:8787";
 
-// Helper to construct WebSocket URL
 function getWebSocketUrl(roomId, user) {
   const wsProto = API_URL2.startsWith("https") ? "wss" : "ws";
   const host = API_URL2.replace(/^https?:\/\//, "").replace(/\/+$/, "");
 
   const params = new URLSearchParams({
-    userId: user?.userid || user?.google_id || `guest_${Math.random().toString(36).slice(2, 7)}`,
+    userId:
+      user?.userid ||
+      user?.google_id ||
+      `guest_${Math.random().toString(36).slice(2, 7)}`,
     userName: user?.name || "Music Guest",
     userAvatar: user?.avatar || "",
   });
@@ -22,49 +32,31 @@ function getWebSocketUrl(roomId, user) {
 }
 
 export const RoomProvider = ({ children }) => {
-  const { playSong, audioRef, registerSyncHandler, currentSong, isPlaying } = useAudio();
+  const { playSong, audioRef, registerSyncHandler, currentSong, isPlaying } =
+    useAudio();
+  const { data: currentUser } = useCurrentUser();
 
-  const [room, setRoom] = useState(null); // { id, code, isConnected, participants, isHost, nowPlaying }
+  const [room, setRoom] = useState(null);
   const [isConnecting, setIsConnecting] = useState(false);
-  const [currentUser, setCurrentUser] = useState(null);
   const [latestReaction, setLatestReaction] = useState(null);
 
   const wsRef = useRef(null);
-  const reconnectTimeoutRef = useRef(null);
-  const activeRoomIdRef = useRef(null);
+  const reactionTimerRef = useRef(null);
+  const autoJoinedRef = useRef(false);
 
-  // Fetch local user details
+  // Clean up WebSocket and timers on unmount
   useEffect(() => {
-    const fetchUser = async () => {
-      const stored = localStorage.getItem("user");
-      if (stored) {
-        try {
-          setCurrentUser(JSON.parse(stored));
-          return;
-        } catch (e) {
-          // parse error
-        }
+    return () => {
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
       }
-
-      const token = localStorage.getItem("token");
-      if (!token) return;
-
-      try {
-        const res = await axios.get(`${API_URL2}/api/user/me`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (res.data?.user) {
-          setCurrentUser(res.data.user);
-        }
-      } catch (err) {
-        console.error("RoomContext: Failed to load user", err);
+      if (reactionTimerRef.current) {
+        clearTimeout(reactionTimerRef.current);
       }
     };
-
-    fetchUser();
   }, []);
 
-  // Connect to room WebSocket
   const connectToRoom = useCallback(
     (roomId, isCreator = false) => {
       if (!roomId) return;
@@ -76,7 +68,6 @@ export const RoomProvider = ({ children }) => {
       }
 
       setIsConnecting(true);
-      activeRoomIdRef.current = normalizedRoomId;
 
       const wsUrl = getWebSocketUrl(normalizedRoomId, currentUser);
       const ws = new WebSocket(wsUrl);
@@ -93,10 +84,9 @@ export const RoomProvider = ({ children }) => {
           participants: prev?.participants || [],
         }));
 
-        toast.success(`Connected to Room ${normalizedRoomId}`, {
+        notify.success(`Joined room ${normalizedRoomId}`, {
           id: "room-connected",
           icon: "🎧",
-          style: { background: "#181824", color: "#fff", border: "1px solid #2a2a3c" },
         });
       };
 
@@ -107,7 +97,7 @@ export const RoomProvider = ({ children }) => {
 
           switch (type) {
             case "INIT_ROOM": {
-              const { roomState, participants } = payload;
+              const { roomState, participants } = payload || {};
               setRoom((prev) => ({
                 ...(prev || {}),
                 id: normalizedRoomId,
@@ -117,19 +107,17 @@ export const RoomProvider = ({ children }) => {
                 nowPlaying: roomState,
               }));
 
-              // If a song is currently playing in the room, immediately sync to it!
               if (roomState?.songId) {
                 let targetTime = roomState.currentTime || 0;
                 if (roomState.isPlaying && roomState.serverTime) {
                   const elapsed = (Date.now() - roomState.serverTime) / 1000;
                   targetTime += Math.max(0, elapsed);
                 }
-
                 playSong(
                   roomState.songId,
                   roomState.playlist || [],
                   roomState.isPlaying,
-                  true, // isRemote = true
+                  true,
                   targetTime
                 );
               }
@@ -138,19 +126,16 @@ export const RoomProvider = ({ children }) => {
 
             case "PLAY": {
               if (sender?.name) {
-                toast(`Playing next: track in sync`, {
+                notify.info(`${sender.name} changed the track`, {
                   id: "room-play",
                   icon: "🎵",
-                  style: { background: "#181824", color: "#fff" },
-                  duration: 2500,
                 });
               }
-
               playSong(
                 payload.songId,
                 payload.playlist || [],
                 true,
-                true, // isRemote = true
+                true,
                 payload.currentTime || 0
               );
               break;
@@ -164,30 +149,25 @@ export const RoomProvider = ({ children }) => {
                 }
               }
               if (sender?.name) {
-                toast(`${sender.name} paused`, {
-                  id: "room-pause",
-                  icon: "⏸️",
-                  style: { background: "#181824", color: "#fff" },
-                  duration: 2000,
-                });
+                notify.info(`${sender.name} paused`, { id: "room-pause" });
               }
               break;
             }
 
             case "RESUME": {
               if (audioRef.current) {
-                const elapsed = payload.timestamp ? (Date.now() - payload.timestamp) / 1000 : 0;
+                const elapsed = payload.timestamp
+                  ? (Date.now() - payload.timestamp) / 1000
+                  : 0;
                 if (payload.currentTime !== undefined) {
-                  audioRef.current.currentTime = payload.currentTime + Math.max(0, elapsed);
+                  audioRef.current.currentTime =
+                    payload.currentTime + Math.max(0, elapsed);
                 }
-                audioRef.current.play().catch((e) => console.log("Resume play error:", e));
+                audioRef.current.play().catch(() => {});
               }
               if (sender?.name) {
-                toast(`${sender.name} resumed playback`, {
+                notify.info(`${sender.name} resumed playback`, {
                   id: "room-resume",
-                  icon: "▶️",
-                  style: { background: "#181824", color: "#fff" },
-                  duration: 2000,
                 });
               }
               break;
@@ -201,27 +181,41 @@ export const RoomProvider = ({ children }) => {
             }
 
             case "PARTICIPANTS_UPDATE": {
-              setRoom((prev) => (prev ? { ...prev, participants: payload.participants || [] } : null));
+              setRoom((prev) =>
+                prev
+                  ? { ...prev, participants: payload.participants || [] }
+                  : null
+              );
               break;
             }
 
             case "USER_JOINED": {
               if (payload.user?.name) {
-                toast(`${payload.user.name} joined the room!`, {
-                  icon: "👋",
-                  style: { background: "#181824", color: "#fff" },
+                notify.info(`${payload.user.name} joined the room`, {
+                  id: "room-user",
                 });
               }
-              setRoom((prev) => (prev ? { ...prev, participants: payload.participants || prev.participants } : null));
+              setRoom((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      participants: payload.participants || prev.participants,
+                    }
+                  : null
+              );
               break;
             }
 
             case "USER_LEFT": {
               if (payload.user?.name) {
-                toast(`${payload.user.name} left the room`, {
-                  icon: "🚶",
-                  style: { background: "#181824", color: "#fff" },
+                notify.info(`${payload.user.name} left the room`, {
+                  id: "room-user",
                 });
+              }
+              if (payload.participants) {
+                setRoom((prev) =>
+                  prev ? { ...prev, participants: payload.participants } : null
+                );
               }
               break;
             }
@@ -230,22 +224,28 @@ export const RoomProvider = ({ children }) => {
               setLatestReaction({
                 id: Date.now(),
                 emoji: payload.emoji,
-                sender: sender?.name || "Someone",
+                sender: sender?.name || "Listener",
               });
+              if (reactionTimerRef.current) {
+                clearTimeout(reactionTimerRef.current);
+              }
+              reactionTimerRef.current = setTimeout(() => {
+                setLatestReaction(null);
+              }, 2100);
               break;
             }
 
             default:
               break;
           }
-        } catch (err) {
-          console.error("RoomContext onmessage error:", err);
+        } catch {
+          // ignore malformed frames
         }
       };
 
-      ws.onerror = (err) => {
-        console.error("Room WebSocket error:", err);
+      ws.onerror = () => {
         setIsConnecting(false);
+        notify.error("Room connection failed", { id: "room-err" });
       };
 
       ws.onclose = () => {
@@ -256,68 +256,53 @@ export const RoomProvider = ({ children }) => {
     [currentUser, playSong, audioRef]
   );
 
-  // Register audio sync hooks so user actions automatically broadcast to room
+  // Sync local audio actions to room
   useEffect(() => {
     if (!registerSyncHandler) return;
 
     registerSyncHandler({
       onPlay: (songId, playlist) => {
-        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        if (wsRef.current?.readyState === WebSocket.OPEN) {
           const minimalPlaylist = Array.isArray(playlist)
             ? playlist.slice(0, 40).map((s) => ({
-                id: s.id,
-                name: s.name,
+                id: s.id || s.song_id,
+                name: s.name || s.title,
                 artists: s.artists,
               }))
             : [];
-
           wsRef.current.send(
             JSON.stringify({
               type: "PLAY",
-              payload: {
-                songId,
-                playlist: minimalPlaylist,
-                currentTime: 0,
-              },
+              payload: { songId, playlist: minimalPlaylist, currentTime: 0 },
             })
           );
         }
       },
       onPause: (currentTime) => {
-        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        if (wsRef.current?.readyState === WebSocket.OPEN) {
           wsRef.current.send(
-            JSON.stringify({
-              type: "PAUSE",
-              payload: { currentTime },
-            })
+            JSON.stringify({ type: "PAUSE", payload: { currentTime } })
           );
         }
       },
       onResume: (currentTime) => {
-        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        if (wsRef.current?.readyState === WebSocket.OPEN) {
           wsRef.current.send(
-            JSON.stringify({
-              type: "RESUME",
-              payload: { currentTime },
-            })
+            JSON.stringify({ type: "RESUME", payload: { currentTime } })
           );
         }
       },
       onSeek: (currentTime) => {
-        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        if (wsRef.current?.readyState === WebSocket.OPEN) {
           wsRef.current.send(
-            JSON.stringify({
-              type: "SEEK",
-              payload: { currentTime },
-            })
+            JSON.stringify({ type: "SEEK", payload: { currentTime } })
           );
         }
       },
     });
   }, [registerSyncHandler]);
 
-  // Create Room
-  const createRoom = async () => {
+  const createRoom = useCallback(async () => {
     try {
       setIsConnecting(true);
       const res = await axios.post(`${API_URL2}/api/room/create`);
@@ -325,10 +310,9 @@ export const RoomProvider = ({ children }) => {
 
       connectToRoom(roomId, true);
 
-      // If a song is currently playing locally, sync it into the new room!
       if (currentSong?.id && isPlaying) {
         setTimeout(() => {
-          if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+          if (wsRef.current?.readyState === WebSocket.OPEN) {
             wsRef.current.send(
               JSON.stringify({
                 type: "PLAY",
@@ -344,76 +328,79 @@ export const RoomProvider = ({ children }) => {
       }
 
       return roomId;
-    } catch (err) {
-      console.error("Failed to create room:", err);
-      // Fallback: generate local random room code
-      const fallbackCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+    } catch {
+      const fallbackCode = Math.random()
+        .toString(36)
+        .substring(2, 8)
+        .toUpperCase();
       connectToRoom(fallbackCode, true);
       return fallbackCode;
     }
-  };
+  }, [connectToRoom, currentSong?.id, isPlaying, audioRef]);
 
-  // Join Room
-  const joinRoom = (code) => {
-    if (!code || !code.trim()) return false;
-    connectToRoom(code.trim().toUpperCase(), false);
-    return true;
-  };
+  const joinRoom = useCallback(
+    (code) => {
+      if (!code || !code.trim()) return false;
+      connectToRoom(code.trim().toUpperCase(), false);
+      return true;
+    },
+    [connectToRoom]
+  );
 
-  // Leave Room
-  const leaveRoom = () => {
+  const leaveRoom = useCallback(() => {
     if (wsRef.current) {
       wsRef.current.close();
       wsRef.current = null;
     }
-    activeRoomIdRef.current = null;
     setRoom(null);
     setIsConnecting(false);
-    toast("Left the listening session", {
-      icon: "👋",
-      style: { background: "#181824", color: "#fff" },
-    });
-  };
+    notify.info("Left listening session", { id: "room-left" });
+  }, []);
 
-  // Send Emoji Reaction
-  const sendReaction = (emoji) => {
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+  const sendReaction = useCallback((emoji) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(
-        JSON.stringify({
-          type: "REACTION",
-          payload: { emoji },
-        })
+        JSON.stringify({ type: "REACTION", payload: { emoji } })
       );
     }
-  };
+  }, []);
 
-  // Auto-join from URL parameter ?room=XYZ
+  // Auto-join from ?room=XYZ once
   useEffect(() => {
+    if (autoJoinedRef.current) return;
     const params = new URLSearchParams(window.location.search);
     const roomParam = params.get("room");
-    if (roomParam && !room?.isConnected && !isConnecting) {
+    if (roomParam) {
+      autoJoinedRef.current = true;
       joinRoom(roomParam);
-      // Clean URL param without page reload
       window.history.replaceState({}, document.title, window.location.pathname);
     }
-  }, [currentUser]);
+  }, [joinRoom]);
 
-  return (
-    <RoomContext.Provider
-      value={{
-        room,
-        isConnecting,
-        createRoom,
-        joinRoom,
-        leaveRoom,
-        sendReaction,
-        latestReaction,
-        currentUser,
-      }}
-    >
-      {children}
-    </RoomContext.Provider>
+  const value = useMemo(
+    () => ({
+      room,
+      isConnecting,
+      createRoom,
+      joinRoom,
+      leaveRoom,
+      sendReaction,
+      latestReaction,
+      currentUser,
+    }),
+    [
+      room,
+      isConnecting,
+      createRoom,
+      joinRoom,
+      leaveRoom,
+      sendReaction,
+      latestReaction,
+      currentUser,
+    ]
   );
+
+  return <RoomContext.Provider value={value}>{children}</RoomContext.Provider>;
 };
 
 export const useRoom = () => useContext(RoomContext);

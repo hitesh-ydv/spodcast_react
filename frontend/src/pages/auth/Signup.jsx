@@ -1,6 +1,7 @@
 import { useState } from "react";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
+import BrandMark from "@/components/BrandMark";
 
 const URL = import.meta.env.VITE_API_URL2;
 
@@ -20,38 +21,43 @@ export default function Signup() {
     setLoading(true);
 
     try {
-      const res = await axios.post(`${URL}/api/auth/signup`, {
+      await axios.post(`${URL}/api/auth/signup`, {
         name,
         email,
         password,
       });
 
-      setMessage("✅ Verification email sent! Please check your inbox.");
+      setMessage("Verification email sent! Please check your inbox.");
       setIsError(false);
       setLoading(false);
-
-      setTimeout(() => navigate("/login"), 4000);
+      setTimeout(() => navigate("/login"), 3500);
     } catch (err) {
       setLoading(false);
       setIsError(true);
-      setMessage(err.response?.data?.msg || "Signup failed. Try again.");
+      setMessage(err.response?.data?.msg || "Signup failed. Please try again.");
     }
   };
 
   return (
-    <div className="flex justify-center items-center h-screen bg-[#12121A] text-white">
+    <div className="relative min-h-dvh overflow-hidden bg-black flex items-center justify-center p-4">
+      <div className="pointer-events-none absolute -top-24 -left-24 w-[420px] h-[420px] rounded-full bg-violet-600/20 blur-[140px] aurora-1" />
+      <div className="pointer-events-none absolute -bottom-24 -right-24 w-[420px] h-[420px] rounded-full bg-indigo-600/20 blur-[140px] aurora-2" />
+
       <form
         onSubmit={handleSignup}
-        className="p-8 bg-[#1a1a1a] rounded-2xl w-96 space-y-5 shadow-lg"
+        className="relative z-10 w-full max-w-md p-8 sm:p-10 rounded-xl border border-white/10 bg-[#121212] shadow-2xl space-y-4"
       >
-        <h2 className="text-3xl font-bold text-center mb-4 text-[#7C4DFF]">
-          Create Account
-        </h2>
+        <div className="flex flex-col items-center gap-3 mb-4">
+          <BrandMark size={40} />
+          <h2 className="text-2xl font-bold tracking-tight text-white">
+            Create your account
+          </h2>
+        </div>
 
         <input
           type="text"
           placeholder="Full Name"
-          className="w-full p-3 rounded bg-[#282828] text-white outline-none"
+          className="w-full px-4 py-3 rounded-xl bg-white/[0.06] border border-white/[0.08] focus:border-violet-500 text-sm text-white placeholder:text-zinc-500 outline-none transition"
           value={name}
           onChange={(e) => setName(e.target.value)}
           required
@@ -60,7 +66,7 @@ export default function Signup() {
         <input
           type="email"
           placeholder="Email Address"
-          className="w-full p-3 rounded bg-[#282828] text-white outline-none"
+          className="w-full px-4 py-3 rounded-xl bg-white/[0.06] border border-white/[0.08] focus:border-violet-500 text-sm text-white placeholder:text-zinc-500 outline-none transition"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           required
@@ -69,7 +75,7 @@ export default function Signup() {
         <input
           type="password"
           placeholder="Password"
-          className="w-full p-3 rounded bg-[#282828] text-white outline-none"
+          className="w-full px-4 py-3 rounded-xl bg-white/[0.06] border border-white/[0.08] focus:border-violet-500 text-sm text-white placeholder:text-zinc-500 outline-none transition"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required
@@ -78,29 +84,30 @@ export default function Signup() {
         <button
           type="submit"
           disabled={loading}
-          className="w-full bg-gradient-to-br from-purple-500 to-blue-500 text-black font-semibold py-3 rounded hover:opacity-90 transition"
+          className="w-full studio-gradient-btn text-white font-semibold py-3 rounded-xl text-sm transition disabled:opacity-50 cursor-pointer"
         >
-          {loading ? "Creating Account..." : "Sign Up"}
+          {loading ? "Creating account..." : "Sign Up"}
         </button>
 
         {message && (
           <p
-            className={`text-center text-sm mt-2 ${
-              isError ? "text-red-400" : "text-green-400"
+            className={`text-center text-xs font-medium mt-2 ${
+              isError ? "text-red-400" : "text-violet-300"
             }`}
           >
             {message}
           </p>
         )}
 
-        <p className="text-center text-[#A0A0B2] text-sm mt-4">
+        <p className="text-center text-zinc-400 text-xs pt-2">
           Already have an account?{" "}
-          <span
-            className="text-[#7C4DFF] cursor-pointer"
+          <button
+            type="button"
+            className="text-violet-400 hover:underline font-semibold cursor-pointer"
             onClick={() => navigate("/login")}
           >
-            Log In
-          </span>
+            Log in
+          </button>
         </p>
       </form>
     </div>

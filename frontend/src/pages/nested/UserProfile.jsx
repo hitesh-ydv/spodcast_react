@@ -1,214 +1,110 @@
-import React, { useState, useEffect, useRef } from "react";
-import { useParams } from "react-router-dom";
-import axios from "axios";
-import Loader from "../../components/Loader";
-import { motion } from "framer-motion";
-import { Vibrant } from "node-vibrant/browser";
+import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { Heart, Disc3, Users, ListMusic, History } from "lucide-react";
+import { useCurrentUser } from "@/hooks/service";
+import { useLibrary } from "@/context/LibraryContext";
+import { useRecent } from "@/context/RecentContext";
+import StudioLoader from "@/components/StudioLoader";
+import { extractDominantColor, DEFAULT_THEME } from "@/utils/extractColor";
 
-const API_URL = import.meta.env.VITE_API_URL2; // renamed from URL
-
-const UserProfile = () => {
+export default function UserProfile() {
   const { userid } = useParams();
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [profileImage, setProfileImage] = useState(null);
-  const [backgroundColor, setBackgroundColor] = useState('');
-  const [scrollContainerBg, setScrollContainerBg] = useState('');
-  const imageRef = useRef(null);
+  const navigate = useNavigate();
+  const { data: user, isLoading } = useCurrentUser();
+  const { likedSongs, library } = useLibrary();
+  const { recentPlayed } = useRecent();
+  const [theme, setTheme] = useState(DEFAULT_THEME);
 
   useEffect(() => {
-    const fetchUser = async () => {
-      setLoading(true);
-      try {
-        const token = localStorage.getItem("token");
-        if (!token) {
-          window.location.href = "/login";
-          return;
-        }
-
-        const res = await axios.get(`${API_URL}/api/user/me`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-
-        if (userid && res.data.user && res.data.user.google_id !== userid) {
-          // you used setError earlier but error state wasn't defined — keep simple:
-          console.error("You are not allowed to view this profile.");
-          setUser(null);
-        } else {
-          setUser(res.data.user);
-          if (res.data.user.googleId) {
-            setProfileImage(res.data.user.avatar);
-          }
-        }
-      } catch (err) {
-        console.error("Error fetching user:", err);
-      } finally {
-        setLoading(false);
-      }
+    if (!user?.avatar) return;
+    let active = true;
+    extractDominantColor(user.avatar).then((res) => {
+      if (active) setTheme(res);
+    });
+    return () => {
+      active = false;
     };
+  }, [user?.avatar]);
 
-    fetchUser();
-  }, [userid]);
+  if (isLoading) return <StudioLoader label="Loading profile" />;
 
-  const extractColorFromImage = async () => {
-    if (!imageRef.current) return;
-
-    try {
-      const palette = await Vibrant
-        .from(imageRef.current.src)
-        .getPalette();
-
-      // Spotify-style priority
-      const swatch =
-        palette.DarkVibrant ||
-        palette.Muted ||
-        palette.DarkMuted;
-
-      if (!swatch) return;
-
-      const [r, g, b] = swatch.rgb;
-
-      const gradient = `
-    linear-gradient(
-      180deg,
-      rgba(${r + 20}, ${g + 20}, ${b + 20}, 0.95) 0%,
-      rgba(${r}, ${g}, ${b}, 0.8) 50%,
-      rgba(${r}, ${g}, ${b}, 0.5) 100%
-    )
-  `;
-
-      const scrollGradient = `
-      linear-gradient(
-        to bottom,
-        rgba(${r}, ${g}, ${b}, 0.35) 0px,
-        rgba(18,18,18,0.7) 150px,
-        #12121A 100%
-      )
-    `;
-
-      setBackgroundColor(gradient);
-      setScrollContainerBg(scrollGradient);
-
-    } catch (err) {
-      console.error("Vibrant error:", err);
-    }
-  };
-
-
-  if (loading) return <Loader />;
-
-  if (!user) {
+  if (!user || (userid && userid !== "me" && user.google_id && user.google_id !== userid)) {
     return (
-      <div className="flex items-center justify-center h-screen text-white text-lg">
-        User not found.
+      <div className="h-full flex flex-col items-center justify-center p-8 text-center">
+        <h2 className="text-xl font-bold text-white">Profile unavailable</h2>
+        <button
+          type="button"
+          onClick={() => navigate("/")}
+          className="mt-4 px-5 py-2 rounded-full bg-white/10 hover:bg-white/15 text-sm font-semibold text-white cursor-pointer"
+        >
+          Back home
+        </button>
       </div>
     );
   }
 
-  const container = {
-    hidden: {},
-    show: {
-      transition: {
-        staggerChildren: 0.12,
-      },
-    },
-  };
+  const artistCount = library.filter((i) => (i.itemType || i.item_type) === "artist").length;
+  const albumCount = library.filter((i) => (i.itemType || i.item_type) === "album").length;
+  const playlistCount = library.filter((i) => (i.itemType || i.item_type) === "playlist").length;
 
-  const item = {
-    hidden: { opacity: 0, y: 20 },
-    show: {
-      opacity: 1,
-      y: 0,
-      transition: { duration: 0.5, ease: "easeOut" },
-    },
-  };
+  const stats = [
+    { label: "Liked Songs", value: likedSongs.length, icon: Heart, to: "/liked" },
+    { label: "Following", value: artistCount, icon: Users, to: "/library" },
+    { label: "Saved Albums", value: albumCount, icon: Disc3, to: "/library" },
+    { label: "Playlists", value: playlistCount, icon: ListMusic, to: "/library" },
+    { label: "Recent Items", value: recentPlayed.length, icon: History, to: "/" },
+  ];
 
   return (
-    <div className="text-white transition-all duration-500 w-full relative top-0 left-0 ">
-
-
-
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.6 }}
-        style={{
-          background: backgroundColor,
-          transition: "background 1.5s ease", // ✅ smooth gradient change
-        }}
-        className="relative flex items-end gap-8 px-7 py-7 bg-opacity-30 w-full max-w-full"
+    <div className="min-h-full pb-12" style={{ background: theme.pageGradient }}>
+      <div
+        className="flex flex-col sm:flex-row sm:items-end gap-6 p-6 md:p-8"
+        style={{ background: theme.heroGradient }}
       >
-        {/* 🎵 IMAGE */}
-        <motion.div
-          initial={{ opacity: 0, y: 30 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-          whileHover={{ scale: 1.05 }}
-          className="flex-shrink-0"
-        >
+        {user.avatar ? (
           <img
-          ref={imageRef}
-            src="https://lh3.googleusercontent.com/a/ACg8ocIwy6GOQo35146RWJ56jd3rIH8J_4qow6Vk5Aqk8QxRsEWgC50=s96-c"
-            className="w-50 h-50 rounded-full object-cover shadow-[0_8px_30px_rgba(0,0,0,0.8)]"
-            onLoad={extractColorFromImage}
-            //crossOrigin="anonymous"
+            src={user.avatar}
+            alt={user.name}
+            className="w-36 h-36 md:w-44 md:h-44 rounded-full object-cover shadow-2xl border border-white/15 shrink-0"
           />
-        </motion.div>
+        ) : (
+          <div className="w-36 h-36 md:w-44 md:h-44 rounded-full studio-gradient-btn flex items-center justify-center text-5xl font-black text-white shadow-2xl shrink-0">
+            {user.name?.charAt(0)?.toUpperCase() || "U"}
+          </div>
+        )}
 
-        {/* 📝 TEXT */}
-        <motion.div
-          variants={container}
-          initial="hidden"
-          animate="show"
-          className="max-w-full"
-        >
-          <motion.span variants={item} className="text-sm font-bold">
+        <div className="space-y-1.5 min-w-0">
+          <span className="inline-block text-xs font-bold uppercase tracking-[0.14em] text-zinc-200/80">
             Profile
-          </motion.span>
-
-          <motion.h1
-            variants={item}
-            className="text-6xl font-black mb-6 mt-3 line-clamp-1 leading-none"
-          >
+          </span>
+          <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-white truncate">
             {user.name}
-          </motion.h1>
+          </h1>
+          {user.email && (
+            <p className="text-sm text-zinc-300 font-medium truncate">
+              {user.email}
+            </p>
+          )}
+        </div>
+      </div>
 
-          <motion.div
-            variants={item}
-            className="mb-0 flex flex-row items-center gap-1"
-          >
-            <span className="text-sm text-[#adadad] font-medium">•</span>
-
-            <span
-              onClick={(e) => {
-                e.preventDefault();
-              }}
-              className="text-md font-medium hover:underline cursor-pointer"
+      <div className="p-6 md:p-8">
+        <h2 className="text-lg font-bold text-white mb-4">Your Library Overview</h2>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+          {stats.map(({ label, value, icon: Icon, to }) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => navigate(to)}
+              className="p-4 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] text-left transition cursor-pointer"
             >
-              Following
-            </span>
-          </motion.div>
-        </motion.div>
-      </motion.div>
-
-      <motion.div
-        className="w-full pt-6 min-h-screen"
-        style={{
-          background: scrollContainerBg,
-          height: "100%",
-        }}
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{
-          duration: 0.6,
-          ease: "easeOut",
-        }}
-      >
-
-      </motion.div>
-
-    </div >
+              <Icon size={18} className="text-violet-400 mb-3" />
+              <p className="text-2xl font-bold text-white tabular-nums">{value}</p>
+              <p className="text-xs font-medium text-zinc-400 mt-0.5">{label}</p>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
   );
-};
-
-export default UserProfile;
+}

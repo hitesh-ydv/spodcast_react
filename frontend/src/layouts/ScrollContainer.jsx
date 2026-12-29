@@ -1,16 +1,19 @@
-import { useRef, useState, useEffect } from "react";
-import { ChevronLeftIcon, ChevronRightIcon } from "@heroicons/react/24/solid";
+import { useRef, useState, useEffect, useCallback } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useRecent } from "@/context/RecentContext";
 import ConfirmModal from "@/components/ConfirmModal";
-import { motion, AnimatePresence } from "framer-motion";
-
 
 export default function ScrollContainer({
   title,
+  subtitle,
+  actionLabel,
+  onAction,
+  headerAction = null,
   children,
   icons = true,
   direction = "row",
   clear = false,
+  className = "",
 }) {
   const scrollRef = useRef(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
@@ -19,162 +22,143 @@ export default function ScrollContainer({
 
   const { clearRecent } = useRecent();
 
+  const updateScrollButtons = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el || direction !== "row") return;
+    const { scrollLeft, scrollWidth, clientWidth } = el;
+    setCanScrollLeft(scrollLeft > 8);
+    setCanScrollRight(scrollLeft + clientWidth < scrollWidth - 8);
+  }, [direction]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || direction !== "row") return;
+
+    updateScrollButtons();
+    el.addEventListener("scroll", updateScrollButtons, { passive: true });
+    window.addEventListener("resize", updateScrollButtons, { passive: true });
+
+    let ro;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(updateScrollButtons);
+      ro.observe(el);
+    }
+
+    return () => {
+      el.removeEventListener("scroll", updateScrollButtons);
+      window.removeEventListener("resize", updateScrollButtons);
+      if (ro) ro.disconnect();
+    };
+  }, [children, direction, updateScrollButtons]);
+
+  const scroll = (dir) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const amount = Math.max(260, el.clientWidth * 0.72);
+    el.scrollBy({
+      left: dir === "left" ? -amount : amount,
+      behavior: "smooth",
+    });
+  };
+
   const handleClearAll = async () => {
     await clearRecent();
     setShowClearModal(false);
   };
 
-
-  const updateScrollButtons = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-
-    if (direction === "row") {
-      const { scrollLeft, scrollWidth, clientWidth } = el;
-      setCanScrollLeft(scrollLeft > 2);
-      setCanScrollRight(scrollLeft + clientWidth < scrollWidth - 2);
-    } else {
-      const { scrollTop, scrollHeight, clientHeight } = el;
-      setCanScrollLeft(scrollTop > 2);
-      setCanScrollRight(scrollTop + clientHeight < scrollHeight - 2);
-    }
-  };
-
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-
-    updateScrollButtons();
-    el.addEventListener("scroll", updateScrollButtons);
-    window.addEventListener("resize", updateScrollButtons);
-
-    return () => {
-      el.removeEventListener("scroll", updateScrollButtons);
-      window.removeEventListener("resize", updateScrollButtons);
-    };
-  }, [children, direction]);
-
-  const scroll = (dir) => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const amount = direction === "row" ? el.clientWidth / 1.5 : el.clientHeight / 1.5;
-
-    el.scrollBy({
-      left: direction === "row" ? (dir === "left" ? -amount : amount) : 0,
-      top: direction === "col" ? (dir === "left" ? -amount : amount) : 0,
-      behavior: "smooth",
-    });
-  };
-
   return (
-    <div className="relative p-1 pt-6">
-      <div className="flex items-center justify-between mb-2">
-        {title && <h2 className="text-2xl font-bold mb-3 pl-6">{title}</h2>}
-        {clear && <h2 onClick={() => setShowClearModal(true)} className="text-[13px] hover:underline cursor-pointer font-semibold mr-4 text-[#A0A0B2] pl-6">Clear All</h2>}
-      </div>
+    <section className={`relative w-full min-w-0 ${className}`}>
+      {(title || clear || actionLabel || headerAction) && (
+        <div className="flex items-end justify-between gap-4 px-5 md:px-6 mb-2">
+          <div className="min-w-0">
+            {title && (
+              <h2 className="text-xl md:text-[22px] font-bold tracking-tight text-white truncate">
+                {title}
+              </h2>
+            )}
+            {subtitle && (
+              <p className="text-xs text-[#b3b3b3] mt-0.5 truncate">{subtitle}</p>
+            )}
+          </div>
 
-      <div className="relative group">
-        {/* Scrollable Container */}
+          <div className="flex items-center gap-2 shrink-0">
+            {headerAction}
+            {actionLabel && onAction && (
+              <button
+                type="button"
+                onClick={onAction}
+                className="text-xs font-bold text-[#b3b3b3] hover:text-white hover:underline transition cursor-pointer px-1.5 py-1"
+              >
+                {actionLabel}
+              </button>
+            )}
+            {clear && (
+              <button
+                type="button"
+                onClick={() => setShowClearModal(true)}
+                className="text-xs font-bold text-[#b3b3b3] hover:text-white transition cursor-pointer px-1.5 py-1"
+              >
+                Clear all
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Row with Floating Left / Right Side Chevrons */}
+      <div className="relative group/row w-full min-w-0">
         <div
           ref={scrollRef}
-          className={`flex ${direction === "row" ? "flex-row overflow-x-auto" : "flex-col overflow-y-auto"
-            } scroll-smooth scrollbar-hide no-scrollbar pl-4 `}
+          className={`flex ${
+            direction === "row"
+              ? "flex-row overflow-x-auto gap-0.5 pl-3 md:pl-4 pb-1 overscroll-x-contain"
+              : "flex-col gap-1 px-4 md:px-6"
+          } scrollbar-hide`}
         >
-          {Array.isArray(children)
-            ? children.map((child, i) => (
-              <div key={i} className="snap-start flex-shrink-0">
-                {child}
-              </div>
-            ))
-            : children}
+          {children}
+          {direction === "row" && (
+            <span className="w-3 md:w-4 shrink-0" aria-hidden="true" />
+          )}
         </div>
 
-        {/* Left Scroll Button */}
-        <AnimatePresence>
-          {icons && direction === "row" && canScrollLeft && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.5 }}
-              className="absolute inset-y-0 left-0 hidden min-[800px]:flex items-center pointer-events-none"
+        {/* Left Side Gradient + Floating Chevron */}
+        {icons && direction === "row" && canScrollLeft && (
+          <div className="hidden md:flex items-center justify-start absolute inset-y-0 left-0 w-16 bg-gradient-to-r from-[#121212] via-[#121212]/70 to-transparent pl-2 pointer-events-none opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 transition-opacity duration-200 z-10">
+            <button
+              type="button"
+              aria-label={`Scroll ${title || "section"} left`}
+              onClick={() => scroll("left")}
+              className="pointer-events-auto w-9 h-9 rounded-full bg-[#1f1f1f]/95 hover:bg-[#2e2e2e] border border-white/10 text-white shadow-[0_8px_20px_rgba(0,0,0,0.6)] flex items-center justify-center transition cursor-pointer btn-press"
             >
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.55 }}
-                className="absolute left-0 top-0 h-full w-22 bg-gradient-to-r from-[#12121A] to-transparent -ml-1"
-              />
+              <ChevronLeft size={18} />
+            </button>
+          </div>
+        )}
 
-              <motion.button
-                onClick={() => scroll("left")}
-                initial={{ x: -15, opacity: 0, scale: 0.9 }}
-                animate={{ x: 0, opacity: 1, scale: 1 }}
-                exit={{ x: -15, opacity: 0, scale: 0.9 }}
-                transition={{
-                  type: "spring",
-                  stiffness: 350,
-                  damping: 25,
-                }}
-                whileHover={{ scale: 1.08 }}
-                whileTap={{ scale: 0.95 }}
-                className="pointer-events-auto relative z-10 bg-[#1D1D2F]/50 p-2 rounded-full hover:bg-[#1D1D2F] ml-3 shadow-md"
-              >
-                <ChevronLeftIcon className="h-6 w-6 text-white" />
-              </motion.button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Right Scroll Button */}
-        <AnimatePresence>
-          {icons && direction === "row" && canScrollRight && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.5 }}
-              className="absolute inset-y-0 right-0 hidden min-[800px]:flex items-center justify-end pointer-events-none"
+        {/* Right Side Gradient + Floating Chevron */}
+        {icons && direction === "row" && canScrollRight && (
+          <div className="hidden md:flex items-center justify-end absolute inset-y-0 right-0 w-16 bg-gradient-to-l from-[#121212] via-[#121212]/70 to-transparent pr-2 pointer-events-none opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 transition-opacity duration-200 z-10">
+            <button
+              type="button"
+              aria-label={`Scroll ${title || "section"} right`}
+              onClick={() => scroll("right")}
+              className="pointer-events-auto w-9 h-9 rounded-full bg-[#1f1f1f]/95 hover:bg-[#2e2e2e] border border-white/10 text-white shadow-[0_8px_20px_rgba(0,0,0,0.6)] flex items-center justify-center transition cursor-pointer btn-press"
             >
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.55 }}
-                className="absolute right-0 top-0 h-full w-22 bg-gradient-to-l from-[#12121A] to-transparent -mr-1"
-              />
-
-              <motion.button
-                onClick={() => scroll("right")}
-                initial={{ x: 15, opacity: 0, scale: 0.9 }}
-                animate={{ x: 0, opacity: 1, scale: 1 }}
-                exit={{ x: 15, opacity: 0, scale: 0.9 }}
-                transition={{
-                  type: "spring",
-                  stiffness: 400,
-                  damping: 28,
-                }}
-                whileHover={{ scale: 1.08 }}
-                whileTap={{ scale: 0.95 }}
-                className="pointer-events-auto relative z-10 bg-[#1D1D2F]/50 p-2 rounded-full hover:bg-[#1D1D2F] mr-3 shadow-md"
-              >
-                <ChevronRightIcon className="h-6 w-6 text-white" />
-              </motion.button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        <ConfirmModal
-          open={showClearModal}
-          title="Clear recent history?"
-          description="Are you sure you want to clear your recently played items?"
-          confirmText="Clear"
-          cancelText="Cancel"
-          onCancel={() => setShowClearModal(false)}
-          onConfirm={handleClearAll}
-        />
+              <ChevronRight size={18} />
+            </button>
+          </div>
+        )}
       </div>
-    </div>
+
+      <ConfirmModal
+        open={showClearModal}
+        title="Clear listening history?"
+        description="This removes all items from your Recently Played shelf."
+        confirmText="Clear history"
+        cancelText="Cancel"
+        onCancel={() => setShowClearModal(false)}
+        onConfirm={handleClearAll}
+      />
+    </section>
   );
 }

@@ -1,556 +1,429 @@
-// Artist.jsx
-import { useState, useEffect, useRef } from 'react';
-import { data, useNavigate, useParams } from 'react-router-dom';
-import Loader from '../../components/Loader';
-import Verify from "../../assets/verify.svg";
-import axios, { all } from 'axios';
-import ScrollContainer from '../../layouts/ScrollContainer';
-import { LazyLoadImage } from '@tjoskar/react-lazyload-img';
-import fallbackImg from "../../assets/playlist_cover.jpg"; // 👈 your default image path
-import PlayBtn from "../../assets/playbtn.svg";
-import PauseBtn from "../../assets/pause.svg";
-import Bullet from "../../assets/bullet.svg";
-import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react'
-import { useAudio } from '../../context/AudioContext';
-import LoadImage from "../../assets/afterload.png"; // 👈 your default image path
-import { useRecent } from "../../context/RecentContext";
-const API_URL = import.meta.env.VITE_API_URL;
-import { Vibrant } from "node-vibrant/browser";
-import { useLibrary } from "../../context/LibraryContext";
-import { motion } from "framer-motion";
-import { useActivity } from "../../context/ActivityContext";
-import { useArtist } from "../../hooks/service";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import {
+  Play,
+  Pause,
+  Shuffle,
+  BadgeCheck,
+  MoreHorizontal,
+  Share2,
+  Pin,
+  PinOff,
+  Clock,
+} from "lucide-react";
+import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
+import ScrollContainer from "@/layouts/ScrollContainer";
+import MediaCard from "@/components/MediaCard";
+import TrackRow from "@/components/TrackRow";
+import SmartImage from "@/components/SmartImage";
+import Tooltip from "@/components/Tooltip";
+import StudioLoader from "@/components/StudioLoader";
+import DetailBackdrop from "@/components/DetailBackdrop";
+import { useAudio } from "@/context/AudioContext";
+import { useRecent } from "@/context/RecentContext";
+import { useLibrary } from "@/context/LibraryContext";
+import { useQuickPicks } from "@/context/QuickPicksContext";
+import { useActivity } from "@/context/ActivityContext";
+import { useArtist } from "@/hooks/service";
+import { useCollectionPlayer } from "@/hooks/useCollectionPlayer";
+import { extractDominantColor, DEFAULT_THEME } from "@/utils/extractColor";
+import { formatCount, getImageUrl, getSongId } from "@/utils/media";
+import { copyToClipboard } from "@/utils/clipboard";
+import { notify } from "@/utils/toast";
 
-const Artist = () => {
-    const { id } = useParams();
-    const [backgroundColor, setBackgroundColor] = useState('');
-    const [scrollContainerBg, setScrollContainerBg] = useState('');
-    const imageRef = useRef(null);
+export default function Artist() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { data: artist, isLoading, error } = useArtist(id);
+  const { toggleArtist, isArtistSaved, toggleLike, isLiked } = useLibrary();
+  const { recordQuickPick, togglePinQuickPick, isPinned } = useQuickPicks();
+  const { playCollection, isCollectionCurrent, isCollectionLoading } =
+    useCollectionPlayer();
+  const { saveToRecent } = useRecent();
+  const { recordActivity } = useActivity();
+  const {
+    playSong,
+    currentSong,
+    isPlaying,
+    togglePlayPause,
+    setPlaylistSongs,
+    setActiveCollectionKey,
+    addToQueue,
+  } = useAudio();
 
-    const { data: artist, isLoading, error } = useArtist(id);
+  const [theme, setTheme] = useState(DEFAULT_THEME);
+  const [showAllPopular, setShowAllPopular] = useState(false);
+  const imageUrl = getImageUrl(artist?.image, 2);
 
-    const { toggleArtist, isArtistSaved } = useLibrary();
-
-    const { recentPlayed, saveToRecent } = useRecent(); // Home
-
-    const { recordActivity } = useActivity();
-
-    const [localCurrentSongId, setLocalCurrentSongId] = useState(null);
-
-    const { playSong, currentSong, isPlaying, togglePlayPause, setPlaylistSongs } = useAudio();
-
-    const navigate = useNavigate();
-
-    const extractColorFromImage = async () => {
-        if (!imageRef.current) return;
-
-        try {
-            const palette = await Vibrant
-                .from(imageRef.current.src)
-                .getPalette();
-
-            // Spotify-style priority
-            const swatch =
-                palette.DarkVibrant ||
-                palette.Muted ||
-                palette.DarkMuted;
-
-            if (!swatch) return;
-
-            const [r, g, b] = swatch.rgb;
-
-            const gradient = `
-  linear-gradient(
-    180deg,
-    rgba(${r + 20}, ${g + 20}, ${b + 20}, 0.95) 0%,
-    rgba(${r}, ${g}, ${b}, 0.8) 50%,
-    rgba(${r}, ${g}, ${b}, 0.5) 100%
-  )
-`;
-
-            const scrollGradient = `
-    linear-gradient(
-      to bottom,
-      rgba(${r}, ${g}, ${b}, 0.35) 0px,
-      rgba(18,18,18,0.7) 150px,
-      #12121A 100%
-    )
-  `;
-
-            setBackgroundColor(gradient);
-            setScrollContainerBg(scrollGradient);
-
-        } catch (err) {
-            console.error("Vibrant error:", err);
-        }
+  useEffect(() => {
+    if (!artist) return;
+    setShowAllPopular(false);
+    recordActivity({
+      id: artist.id,
+      type: "artist",
+      title: artist.name,
+      image: imageUrl,
+    });
+    let active = true;
+    extractDominantColor(imageUrl).then((res) => {
+      if (active) setTheme(res);
+    });
+    return () => {
+      active = false;
     };
+  }, [artist?.id, imageUrl]);
 
-    useEffect(() => {
-        if (!artist) return;
+  if (isLoading) return <StudioLoader label="Loading artist" />;
 
-        recordActivity({
-            id: artist.id,
-            type: "artist",
-            title: artist.name,
-            image: artist.image?.[2]?.url,
-        });
-    }, [artist]);
-
-    const formatNumber = (num) => {
-        if (!num) return '0';
-        return parseInt(num).toLocaleString();
-    };
-
-    if (isLoading) {
-        return (
-            <Loader />
-        );
-    }
-
-    if (error) {
-        return (
-            <div className="min-h-screen flex items-center justify-center bg-gray-900">
-                <div className="text-white text-xl">Error: {error}</div>
-            </div>
-        );
-    }
-
-    if (!artist) {
-        return (
-            <div className="min-h-screen flex items-center justify-center bg-gray-900">
-                <div className="text-white text-xl">Artist not found</div>
-            </div>
-        );
-    }
-
-    const handleError = (e) => {
-        e.target.onerror = null; // prevent infinite loop
-        e.target.src = fallbackImg; // set default image
-    };
-
-    const handleMainPlayButton = () => {
-        const isCurrentInPlaylist = artist.topSongs.some(
-            (s) => s.id === localCurrentSongId
-        );
-
-        // set this playlist globally
-        setPlaylistSongs(artist.topSongs);
-        saveToRecent({
-            id: artist.id,
-            type: artist.type,
-            name: artist.name,
-            image: artist.image?.[2]?.url || artist.image?.[1]?.url || artist.image?.[0]?.url || fallbackImg,
-            artists: artist.artists?.primary || [],
-        });
-
-        if (!localCurrentSongId || !isCurrentInPlaylist) {
-            if (artist.topSongs.length > 0) {
-                const firstSong = artist.topSongs[0];
-                setLocalCurrentSongId(firstSong.id);
-                playSong(firstSong.id, artist.topSongs); // play first song
-            }
-        } else {
-            togglePlayPause();
-        }
-    };
-
-    const isCurrentPlaying =
-        artist.topSongs.some((s) => s.id === localCurrentSongId) && isPlaying;
-
-    const saved = isArtistSaved(artist.id);
-
-    const container = {
-        hidden: {},
-        show: {
-            transition: {
-                staggerChildren: 0.12,
-            },
-        },
-    };
-
-    const item = {
-        hidden: { opacity: 0, y: 20 },
-        show: {
-            opacity: 1,
-            y: 0,
-            transition: { duration: 0.5, ease: "easeOut" },
-        },
-    };
-
+  if (error || !artist) {
     return (
-        <div
-            className="max-h-screen text-white transition-all duration-500 w-full"
-
+      <div className="h-full flex flex-col items-center justify-center p-8 text-center">
+        <h2 className="text-xl font-bold text-white">Artist unavailable</h2>
+        <p className="text-sm text-[#b3b3b3] mt-1 mb-5">
+          {error?.message || "We couldn't find this artist."}
+        </p>
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          className="px-5 py-2 rounded-full bg-white/10 hover:bg-white/15 text-sm font-semibold text-white cursor-pointer"
         >
-
-            <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ duration: 0.6 }}
-                style={{
-                    background: backgroundColor,
-                    transition: "background 1.5s ease",
-                }}
-                className="relative flex items-end gap-8 px-10 pt-16 pb-10 bg-opacity-30 w-full max-w-full"
-            >
-                {/* 🎵 IMAGE */}
-                <motion.div
-                    initial={{ opacity: 0, scale: 0.95, y: 30 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    transition={{ duration: 0.6 }}
-                    whileHover={{ scale: 1.05 }}
-                    className="flex-shrink-0"
-                >
-                    <img
-                        ref={imageRef}
-                        src={artist.image[2].url || fallbackImg}
-                        className="w-58 h-58 rounded-full object-cover shadow-2xl"
-                        onLoad={extractColorFromImage}
-                        crossOrigin="anonymous"
-                        onError={handleError}
-                    />
-                </motion.div>
-
-                {/* 📝 TEXT */}
-                <motion.div
-                    variants={container}
-                    initial="hidden"
-                    animate="show"
-                    className="pb-5 max-w-full"
-                >
-                    <motion.div
-                        variants={item}
-                        className="flex flex-row gap-2 items-center mb-4"
-                    >
-                        <img src={Verify} alt="Verify" className="h-8 w-8" />
-                        <h1 className="text-md font-medium">Verified Artist</h1>
-                    </motion.div>
-
-                    <motion.h1
-                        variants={item}
-                        className="text-6xl font-black mb-6 line-clamp-1"
-                    >
-                        {artist.name}
-                    </motion.h1>
-
-                    <motion.div variants={item} className="mb-6">
-                        <span className="text-lg font-medium">
-                            {formatNumber(artist.followerCount)} followers
-                        </span>
-                    </motion.div>
-                </motion.div>
-            </motion.div>
-
-            <motion.div
-                className="w-full pt-6"
-                style={{
-                    background: scrollContainerBg,
-                    height: "100%",
-                }}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{
-                    duration: 0.6,
-                    ease: "easeOut",
-                }}
-            >
-                <div className='px-6 py-1 flex items-center gap-6'>
-                    <button
-                        onClick={handleMainPlayButton}
-                        className="bg-gradient-to-br from-purple-500 to-blue-500 rounded-full px-2.5 py-2.5 hover:brightness-150 cursor-pointer flex items-center justify-center transition-transform duration-200 hover:scale-105"
-                    >
-                        <LazyLoadImage
-                            defaultImage={LoadImage}
-                            image={isCurrentPlaying ? PauseBtn : PlayBtn}
-                            alt={isCurrentPlaying ? "Pause" : "Play"}
-                            className="h-8 w-8"
-                            onError={handleError}
-                            draggable={false}
-                            onDragStart={(e) => e.preventDefault()}
-                        />
-                    </button>
-                    <button
-                        onClick={() => toggleArtist(artist)}
-                        className="bg-transparent border-[#adadad] hover:border-white transition-all border cursor-pointer text-white px-6 py-1.5 rounded-full font-semibold hover:scale-105 transform duration-200"
-                    >
-                        {saved ? "Unfollow" : "Follow"}
-                    </button>
-
-                    <Menu>
-                        <MenuButton
-                            className="rounded-full px-2 py-2 cursor-pointer flex items-center justify-center"
-                        >
-                            <img src={Bullet} alt="Bullet" className="h-9 w-9" />
-                        </MenuButton>
-
-                        <MenuItems
-                            anchor="right end"
-                            className="w-48 origin-top-right rounded-sm border border-white/5 bg-[#282828] p-1 text-sm/6 text-white transition duration-100 ease-out [--anchor-gap:--spacing(1)] focus:outline-none data-closed:scale-95"
-                        >
-                            <MenuItem>
-                                <button className="group flex w-full font-semibold text-base items-center gap-2 rounded-sm px-3 py-1.5 data-focus:bg-white/10">
-                                    Follow
-                                </button>
-                            </MenuItem>
-                            <MenuItem>
-                                <button onClick={() => navigate(`/user/${user.userId}`)} className="group flex w-full font-semibold text-base items-center gap-2 rounded-sm px-3 py-1.5 data-focus:bg-white/10">
-                                    Share
-                                </button>
-                            </MenuItem>
-
-                        </MenuItems>
-                    </Menu>
-                </div>
-
-                {artist.topSongs.length !== 0 && (
-                    <ScrollContainer title="Top Songs">
-                        {artist?.topSongs?.map((song) => {
-                            const isCurrent = localCurrentSongId === song.id;
-                            const isCurrentPlaying = isCurrent && isPlaying;
-                            return (
-                                <div
-                                    key={song.id}
-                                    className="flex-shrink-0 w-46 rounded-lg p-2.5 hover:bg-[rgba(124,77,255,0.1)] transition-all cursor-pointer snap-start"
-                                    onClick={(e) => {
-                                        navigate(`/${song.type}/${song.id}`)
-                                        e.stopPropagation();
-                                    }}
-                                >
-                                    <div className="image-wrapper mb-2">
-                                        <motion.div
-                                            initial={{ opacity: 0 }}
-                                            whileInView={{ opacity: 1 }}
-                                            viewport={{ once: true }} // ✅ animate only first time it appears
-                                            transition={{ duration: 0.5, ease: "easeOut" }}
-                                        >
-                                            <LazyLoadImage
-                                                defaultImage={LoadImage}
-                                                image={song.image?.[2]?.url || fallbackImg}
-                                                className="song-image"
-                                                onError={handleError}
-                                                draggable={false}
-                                                onDragStart={(e) => e.preventDefault()}
-
-                                            />
-                                        </motion.div>
-                                        <button className={`play-button ${isCurrentPlaying ? "active" : ""}`}
-                                            onClick={(e) => {
-                                                setPlaylistSongs(artist.topSongs)
-                                                e.stopPropagation()
-                                                if (isCurrent) {
-                                                    // same song → toggle play/pause
-                                                    togglePlayPause();
-                                                } else {
-                                                    // different song → play new song
-                                                    playSong(song.id);
-                                                }
-                                                saveToRecent({
-                                                    id: artist.id,
-                                                    type: artist.type,
-                                                    name: artist.name,
-                                                    image: artist.image?.[2]?.url || artist.image?.[1]?.url || artist.image?.[0]?.url || fallbackImg,
-                                                    artists: artist.artists?.primary || [],
-                                                });
-
-                                            }}
-                                        >
-                                            <img
-                                                src={isCurrentPlaying ? PauseBtn : PlayBtn}
-                                                alt={isCurrentPlaying ? "Pause" : "Play"}
-                                                className="h-8 w-8"
-                                            />
-                                        </button>
-                                    </div>
-
-                                    <h3 onClick={(e) => {
-                                        navigate(`/${song.type}/${song.id}`)
-                                        e.stopPropagation();
-                                    }}
-                                        className="text-base font-semibold truncate hover:underline">{song.name}</h3>
-                                    <p className="text-sm text-[#A0A0B2] line-clamp-2 font-medium">
-                                        {song.artists.primary.map((a, index) => (
-                                            <span key={a.id || index}>
-                                                <a
-                                                    className="hover:underline hover:text-white"
-                                                    onClick={(e) => {
-                                                        navigate(`/artist/${a.id}`)
-                                                        e.stopPropagation()
-
-                                                    }}
-                                                >
-                                                    {a.name}
-                                                </a>
-                                                {index < song.artists.primary.length - 1 && ", "}
-                                            </span>
-                                        ))}
-                                    </p>
-
-                                </div>
-                            )
-                        })}
-                    </ScrollContainer>
-                )}
-
-                {artist.topAlbums.length !== 0 && (
-                    <ScrollContainer title="Top Albums">
-                        {artist?.topAlbums?.map((song) => (
-                            <div
-                                key={song.id}
-                                className="flex-shrink-0 w-46 rounded-lg p-2.5 hover:bg-[rgba(124,77,255,0.1)] transition-all cursor-pointer snap-start"
-                                onClick={(e) => {
-                                    navigate(`/${song.type}/${song.id}`)
-                                    e.stopPropagation();
-                                }}
-                            >
-                                <motion.div
-                                    initial={{ opacity: 0 }}
-                                    whileInView={{ opacity: 1 }}
-                                    viewport={{ once: true }} // ✅ animate only first time it appears
-                                    transition={{ duration: 0.5, ease: "easeOut" }}
-                                >
-                                    <LazyLoadImage
-                                        defaultImage={LoadImage}
-                                        image={song.image?.[2]?.url || fallbackImg}
-                                        className="rounded-lg mb-3 w-full max-h-43 object-cover"
-                                        onError={handleError}
-                                        draggable={false}
-                                        onDragStart={(e) => e.preventDefault()}
-
-                                    />
-                                </motion.div>
-
-                                <h3 onClick={(e) => {
-                                    navigate(`/${song.type}/${song.id}`)
-                                    e.stopPropagation();
-                                }} className="text-base font-semibold truncate hover:underline">{song.name}</h3>
-                                <p className="text-sm text-[#A0A0B2] truncate font-medium">
-                                    {song.artists.primary.map((a, index) => (
-                                        <span key={a.id || index} onClick={(e) => e.stopPropagation()}>
-                                            <a
-                                                className="hover:underline hover:text-white"
-                                                onClick={() => {
-                                                    navigate(`/artist/${a.id}`)
-
-
-                                                }}
-                                            >
-                                                {a.name}
-                                            </a>
-                                            {index < song.artists.primary.length - 1 && ", "}
-                                        </span>
-                                    ))}
-                                </p>
-
-                            </div>
-                        ))}
-                    </ScrollContainer>
-                )}
-
-                {artist.singles.length !== 0 && (
-                    <ScrollContainer title="Singles">
-                        {artist?.singles?.map((song) => (
-                            <div
-                                key={song.id}
-                                className="flex-shrink-0 w-46 rounded-lg p-2.5 hover:bg-[rgba(124,77,255,0.1)] transition-all cursor-pointer snap-start"
-                                onClick={(e) => {
-                                    navigate(`/${song.type}/${song.id}`)
-                                    e.stopPropagation();
-                                }}
-                            >
-                                <div className="image-wrapper mb-2">
-                                    <motion.div
-                                        initial={{ opacity: 0 }}
-                                        whileInView={{ opacity: 1 }}
-                                        viewport={{ once: true }} // ✅ animate only first time it appears
-                                        transition={{ duration: 0.5, ease: "easeOut" }}
-                                    >
-                                        <LazyLoadImage
-                                            defaultImage={LoadImage}
-                                            image={song.image?.[2]?.url || fallbackImg}
-                                            className="song-image"
-                                            onError={handleError}
-                                            draggable={false}
-                                            onDragStart={(e) => e.preventDefault()}
-                                        />
-                                    </motion.div>
-                                    <button className="play-button ">
-                                        <img src={PlayBtn} alt="Play" className="h-8 w-8" />
-                                    </button>
-                                </div>
-
-                                <h3 onClick={(e) => {
-                                    navigate(`/${song.type}/${song.id}`)
-                                    e.stopPropagation();
-                                }} className="text-base font-semibold truncate hover:underline">{song.name}</h3>
-                                <p className="text-sm text-[#A0A0B2] truncate font-medium">
-                                    {song.artists.primary.map((a, index) => (
-                                        <span key={a.id || index}>
-                                            <a
-                                                className="hover:underline hover:text-white"
-                                                onClick={(e) => {
-                                                    navigate(`/artist/${a.id}`)
-                                                    e.stopPropagation()
-                                                }}
-                                            >
-                                                {a.name}
-                                            </a>
-                                            {index < song.artists.primary.length - 1 && ", "}
-                                        </span>
-                                    ))}
-                                </p>
-
-                            </div>
-                        ))}
-                    </ScrollContainer>
-                )}
-
-                {artist.similarArtists.length !== 0 && (
-                    <ScrollContainer title="Similar Artists">
-                        {artist?.similarArtists?.map((song) => (
-                            <div
-                                key={song.id}
-                                className="flex-shrink-0 w-46 rounded-lg p-2.5 hover:bg-[rgba(124,77,255,0.1)] transition-all cursor-pointer snap-start"
-                                onClick={(e) => {
-                                    navigate(`/${song.type}/${song.id}`)
-                                    e.stopPropagation();
-                                }}
-                            >
-                                <motion.div
-                                    initial={{ opacity: 0 }}
-                                    whileInView={{ opacity: 1 }}
-                                    viewport={{ once: true }} // ✅ animate only first time it appears
-                                    transition={{ duration: 0.5, ease: "easeOut" }}
-                                >
-                                    <LazyLoadImage
-                                        defaultImage={LoadImage}
-                                        image={song.image?.[2]?.url || fallbackImg}
-                                        className="rounded-full mb-3 w-full max-h-43 object-cover"
-                                        onError={handleError}
-                                        draggable={false}
-                                        onDragStart={(e) => e.preventDefault()}
-                                    />
-                                </motion.div>
-
-                                <h3 onClick={(e) => {
-                                    navigate(`/${song.type}/${song.id}`)
-                                    e.stopPropagation();
-                                }} className="text-base font-semibold truncate hover:underline">{song.name}</h3>
-                                <p className="text-sm text-[#A0A0B2] truncate font-medium">
-                                    {song.type.toUpperCase()}
-                                </p>
-
-                            </div>
-                        ))}
-                    </ScrollContainer>
-                )}
-
-
-            </motion.div>
-
-
-        </div>
+          Go back
+        </button>
+      </div>
     );
-};
+  }
 
-export default Artist;
+  const topSongs = artist.topSongs || [];
+  const topAlbums = artist.topAlbums || [];
+  const singles = artist.singles || [];
+  const similarArtists = artist.similarArtists || [];
+  const displayedPopular = showAllPopular ? topSongs : topSongs.slice(0, 5);
+  const saved = isArtistSaved(artist.id);
+  const pinned = isPinned("artist", artist.id);
+  const isCurrentInTop = topSongs.some(
+    (s) => getSongId(s) === getSongId(currentSong)
+  );
+  const isArtistPlaying = isCurrentInTop && isPlaying;
+
+  const rememberArtist = () => {
+    const payload = {
+      id: artist.id,
+      type: "artist",
+      name: artist.name,
+      image: imageUrl,
+      artists: [],
+    };
+    saveToRecent(payload);
+    recordQuickPick(payload);
+  };
+
+  const handlePlayAll = () => {
+    if (topSongs.length === 0) return;
+    rememberArtist();
+    setPlaylistSongs(topSongs);
+    setActiveCollectionKey(`artist:${artist.id}`);
+    if (isCurrentInTop) togglePlayPause();
+    else playSong(getSongId(topSongs[0]), topSongs, true);
+  };
+
+  const handleShufflePlay = () => {
+    if (topSongs.length === 0) return;
+    rememberArtist();
+    const shuffled = [...topSongs].sort(() => Math.random() - 0.5);
+    setPlaylistSongs(shuffled);
+    setActiveCollectionKey(`artist:${artist.id}`);
+    playSong(getSongId(shuffled[0]), shuffled, true);
+  };
+
+  const handleCopyLink = async () => {
+    const ok = await copyToClipboard(window.location.href);
+    if (ok) notify.success("Artist link copied", { id: "share" });
+    else notify.error("Couldn't copy link", { id: "share" });
+  };
+
+  return (
+    <DetailBackdrop theme={theme}>
+      {/* Hero — matches Album & Playlist proportions */}
+      <div className="flex flex-col sm:flex-row sm:items-end gap-6 p-6 md:p-8 pt-8 md:pt-10">
+        <SmartImage
+          src={imageUrl}
+          alt={artist.name}
+          eager
+          className="w-44 h-44 md:w-52 md:h-52 rounded-full object-cover shadow-[0_18px_50px_rgba(0,0,0,0.65)] border border-white/10 shrink-0"
+        />
+
+        <div className="min-w-0 space-y-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.14em] text-zinc-200/90">
+            <BadgeCheck size={16} fill="#38bdf8" className="text-[#121212]" />
+            Verified Artist
+          </span>
+          <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-white line-clamp-2 leading-tight">
+            {artist.name}
+          </h1>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-zinc-300 pt-1">
+            <span className="tabular-nums">
+              {formatCount(artist.followerCount)} followers
+            </span>
+            {topSongs.length > 0 && (
+              <>
+                <span className="text-zinc-500">•</span>
+                <span className="tabular-nums">
+                  {topSongs.length} popular{" "}
+                  {topSongs.length === 1 ? "song" : "songs"}
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Seamless tinted content wash */}
+      <div className="relative" style={{ background: theme.contentScrim }}>
+        {/* Action Bar — identical rhythm to Album & Playlist */}
+        <div className="flex items-center gap-3 px-6 md:px-8 pt-5 pb-5">
+          <button
+            type="button"
+            onClick={handlePlayAll}
+            aria-label={isArtistPlaying ? "Pause artist" : "Play artist"}
+            className="w-13 h-13 rounded-full studio-gradient-btn btn-press text-white flex items-center justify-center hover:scale-105 transition cursor-pointer"
+          >
+            {isArtistPlaying ? (
+              <Pause size={22} fill="currentColor" />
+            ) : (
+              <Play size={22} fill="currentColor" className="translate-x-[1px]" />
+            )}
+          </button>
+
+          <Tooltip content="Shuffle play">
+            <button
+              type="button"
+              onClick={handleShufflePlay}
+              aria-label="Shuffle play"
+              className="w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 flex items-center justify-center transition cursor-pointer btn-press"
+            >
+              <Shuffle size={18} />
+            </button>
+          </Tooltip>
+
+          <button
+            type="button"
+            onClick={() => toggleArtist(artist)}
+            className={`px-5 h-10 rounded-full text-xs font-bold border transition cursor-pointer btn-press ${
+              saved
+                ? "bg-white text-black border-white hover:bg-zinc-200"
+                : "bg-white/[0.06] text-white border-white/25 hover:border-white hover:bg-white/[0.12]"
+            }`}
+          >
+            {saved ? "Following" : "Follow"}
+          </button>
+
+          <Menu as="div" className="relative">
+            <MenuButton
+              aria-label="More options"
+              className="w-10 h-10 rounded-full hover:bg-white/[0.08] text-zinc-300 flex items-center justify-center transition cursor-pointer"
+            >
+              <MoreHorizontal size={20} />
+            </MenuButton>
+            <MenuItems
+              anchor="bottom start"
+              className="z-50 mt-1.5 w-48 rounded-md border border-white/10 bg-[#282828] p-1 text-xs font-medium text-zinc-100 shadow-2xl focus:outline-none"
+            >
+              <MenuItem>
+                <button
+                  type="button"
+                  onClick={() =>
+                    togglePinQuickPick({
+                      id: artist.id,
+                      type: "artist",
+                      name: artist.name,
+                      image: imageUrl,
+                      artists: [],
+                    })
+                  }
+                  className="w-full flex items-center gap-2 px-3 py-2 rounded data-[focus]:bg-white/10 cursor-pointer"
+                >
+                  {pinned ? <PinOff size={14} /> : <Pin size={14} />}
+                  {pinned ? "Unpin from Quick Picks" : "Pin to Quick Picks"}
+                </button>
+              </MenuItem>
+              <MenuItem>
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  className="w-full flex items-center gap-2 px-3 py-2 rounded data-[focus]:bg-white/10 cursor-pointer"
+                >
+                  <Share2 size={14} />
+                  Copy Link
+                </button>
+              </MenuItem>
+            </MenuItems>
+          </Menu>
+        </div>
+
+        {/* Popular Track Table — matches Album & Playlist table header */}
+        {topSongs.length > 0 && (
+          <div className="px-4 md:px-6 space-y-0.5">
+            <h2 className="text-xl font-bold tracking-tight text-white px-2 mb-2">
+              Popular
+            </h2>
+            <div className="flex items-center gap-3.5 px-3 py-2 mb-1 border-b border-white/[0.08] text-[11px] font-semibold uppercase tracking-wider text-[#b3b3b3]">
+              <span className="w-6 text-center">#</span>
+              <span className="flex-1">Title</span>
+              <span className="hidden md:block w-44">Album</span>
+              <span className="hidden sm:flex w-10 justify-end">
+                <Clock size={14} />
+              </span>
+            </div>
+
+            {displayedPopular.map((song, idx) => {
+              const sid = getSongId(song);
+              const isCurrent = getSongId(currentSong) === sid;
+              return (
+                <TrackRow
+                  key={sid}
+                  song={song}
+                  index={idx}
+                  showAlbum
+                  isCurrent={isCurrent}
+                  isPlaying={isPlaying}
+                  isLiked={isLiked(sid)}
+                  onPlay={() => {
+                    rememberArtist();
+                    setPlaylistSongs(topSongs);
+                    setActiveCollectionKey(`artist:${artist.id}`);
+                    if (isCurrent) togglePlayPause();
+                    else playSong(sid, topSongs, true);
+                  }}
+                  onToggleLike={toggleLike}
+                  onAddToQueue={(s) => {
+                    const added = addToQueue(s);
+                    if (added) notify.success("Added to queue", { id: "queue" });
+                    else notify.info("Already in queue", { id: "queue" });
+                  }}
+                />
+              );
+            })}
+
+            {topSongs.length > 5 && (
+              <button
+                type="button"
+                onClick={() => setShowAllPopular((prev) => !prev)}
+                className="mt-2 ml-3 text-xs font-bold text-[#b3b3b3] hover:text-white transition cursor-pointer py-1.5"
+              >
+                {showAllPopular ? "Show less" : "See more"}
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Discography & Related Shelves */}
+        <div className="space-y-6 mt-8">
+          {topAlbums.length > 0 && (
+            <ScrollContainer title="Albums">
+              {topAlbums.map((album) => {
+                const type = album.type || "album";
+                return (
+                  <MediaCard
+                    key={album.id}
+                    id={album.id}
+                    type={type}
+                    title={album.name}
+                    image={album.image}
+                    item={album}
+                    isCurrent={isCollectionCurrent(type, album.id)}
+                    isPlaying={isPlaying}
+                    isLoading={isCollectionLoading(type, album.id)}
+                    onPlay={
+                      type === "album" || type === "playlist"
+                        ? () =>
+                            playCollection({
+                              id: album.id,
+                              type,
+                              title: album.name,
+                              image: album.image,
+                              item: album,
+                            })
+                        : undefined
+                    }
+                  />
+                );
+              })}
+            </ScrollContainer>
+          )}
+
+          {singles.length > 0 && (
+            <ScrollContainer title="Singles">
+              {singles.map((single) => {
+                const sid = getSongId(single);
+                const type = single.type || "song";
+                const isSong = type === "song";
+                const isCurrent = isSong
+                  ? getSongId(currentSong) === sid
+                  : isCollectionCurrent(type, sid);
+                const isLoading = !isSong && isCollectionLoading(type, sid);
+                return (
+                  <MediaCard
+                    key={sid}
+                    id={sid}
+                    type={type}
+                    title={single.name}
+                    image={single.image}
+                    item={single}
+                    isCurrent={isCurrent}
+                    isPlaying={isPlaying}
+                    isLoading={isLoading}
+                    onPlay={
+                      isSong
+                        ? () => {
+                            if (isCurrent) togglePlayPause();
+                            else playSong(sid, singles, true);
+                          }
+                        : type === "album" || type === "playlist"
+                        ? () =>
+                            playCollection({
+                              id: sid,
+                              type,
+                              title: single.name,
+                              image: single.image,
+                              item: single,
+                            })
+                        : undefined
+                    }
+                  />
+                );
+              })}
+            </ScrollContainer>
+          )}
+
+          {similarArtists.length > 0 && (
+            <ScrollContainer title="Fans also like">
+              {similarArtists.map((sim) => (
+                <MediaCard
+                  key={sim.id}
+                  id={sim.id}
+                  type="artist"
+                  title={sim.name}
+                  image={sim.image}
+                  subtitle="Artist"
+                  round
+                  isCurrent={isCollectionCurrent("artist", sim.id)}
+                  isPlaying={isPlaying}
+                  isLoading={isCollectionLoading("artist", sim.id)}
+                  onPlay={() =>
+                    playCollection({
+                      id: sim.id,
+                      type: "artist",
+                      title: sim.name,
+                      image: sim.image,
+                      item: sim,
+                    })
+                  }
+                />
+              ))}
+            </ScrollContainer>
+          )}
+        </div>
+      </div>
+    </DetailBackdrop>
+  );
+}

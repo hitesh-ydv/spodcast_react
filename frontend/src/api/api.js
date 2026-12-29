@@ -5,21 +5,24 @@ const API_URL = import.meta.env.VITE_API_URL;
 
 const api = axios.create({
   baseURL: API_URL,
+  timeout: 15000,
 });
 
 let refreshPromise = null;
 
 const getNewToken = async () => {
-  const { data } = await axios.get(
-    `${API_URL}/api/session`
-  );
-
-  sessionStorage.setItem(
-    "token",
-    data.token
-  );
-
-  return data.token;
+  if (!refreshPromise) {
+    refreshPromise = axios
+      .get(`${API_URL}/api/session`, { timeout: 10000 })
+      .then(({ data }) => {
+        sessionStorage.setItem("token", data.token);
+        return data.token;
+      })
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
 };
 
 api.interceptors.request.use(async (config) => {
@@ -29,9 +32,7 @@ api.interceptors.request.use(async (config) => {
     token = await getNewToken();
   }
 
-  config.headers.Authorization =
-    `Bearer ${token}`;
-
+  config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
 
@@ -44,28 +45,18 @@ api.interceptors.response.use(
     const originalRequest = error.config;
 
     if (
+      originalRequest &&
       error.response?.status === 401 &&
       !originalRequest._retry
     ) {
       originalRequest._retry = true;
 
       try {
-        if (!refreshPromise) {
-          refreshPromise = getNewToken();
-        }
-
-        const token = await refreshPromise;
-
-        refreshPromise = null;
-
-        originalRequest.headers.Authorization =
-          `Bearer ${token}`;
-
+        const token = await getNewToken();
+        originalRequest.headers.Authorization = `Bearer ${token}`;
         return api(originalRequest);
       } catch (err) {
-        refreshPromise = null;
         sessionStorage.removeItem("token");
-
         return Promise.reject(err);
       }
     }

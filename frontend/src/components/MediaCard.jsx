@@ -1,0 +1,123 @@
+import { Play, Pause, Loader2 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import SmartImage from "./SmartImage";
+import Equalizer from "./Equalizer";
+import { getArtistList, getImageUrl } from "@/utils/media";
+
+export default function MediaCard({
+  id,
+  type = "song",
+  title,
+  image,
+  item,
+  subtitle,
+  round = false,
+  widthClass = "w-[162px] sm:w-[174px]",
+  isCurrent = false,
+  isPlaying = false,
+  isLoading = false,
+  onPlay,
+}) {
+  const navigate = useNavigate();
+  const resolvedImage = getImageUrl(image, 2);
+  const artists = item ? getArtistList(item) : [];
+  const isActivePlaying = isCurrent && isPlaying;
+  const canPlay = typeof onPlay === "function";
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => navigate(`/${type}/${id}`)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          navigate(`/${type}/${id}`);
+        }
+      }}
+      className={`media-card card-lift group flex-shrink-0 ${widthClass} rounded-md p-2.5 bg-transparent hover:bg-[#1f1f1f] cursor-pointer`}
+    >
+      <div
+        className={`relative aspect-square w-full overflow-hidden mb-3 bg-[#242424] shadow-[0_8px_24px_rgba(0,0,0,0.5)] ${
+          round ? "rounded-full" : "rounded-md"
+        }`}
+      >
+        <SmartImage
+          src={resolvedImage}
+          alt={title}
+          className="w-full h-full object-cover"
+        />
+
+        {isCurrent && (
+          <div className="absolute top-2 left-2 bg-black/70 backdrop-blur-md px-2 py-1 rounded-full flex items-center gap-1.5 border border-white/10">
+            <Equalizer playing={isPlaying} className="h-3" />
+          </div>
+        )}
+
+        {canPlay && (
+          <button
+            type="button"
+            disabled={isLoading}
+            aria-label={isActivePlaying ? `Pause ${title}` : `Play ${title}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onPlay(e);
+            }}
+            className={`card-play-btn btn-press ${
+              isActivePlaying || isLoading ? "active" : ""
+            } absolute bottom-2 right-2 w-12 h-12 rounded-full studio-gradient-btn flex items-center justify-center cursor-pointer hover:scale-[1.06] disabled:cursor-wait`}
+          >
+            {isLoading ? (
+              <Loader2 size={18} className="animate-spin" />
+            ) : isActivePlaying ? (
+              <Pause size={18} fill="currentColor" />
+            ) : (
+              <Play
+                size={18}
+                fill="currentColor"
+                strokeWidth={1.8}
+                className="translate-x-[1px]"
+              />
+            )}
+          </button>
+        )}
+      </div>
+
+      <h3
+        className={`text-sm font-semibold truncate leading-snug ${
+          isCurrent ? "studio-text-gradient" : "text-zinc-100"
+        }`}
+      >
+        {title}
+      </h3>
+
+      <p className="text-xs text-zinc-400 line-clamp-2 mt-1 leading-relaxed font-medium min-h-[2rem]">
+        {subtitle ? (
+          subtitle
+        ) : artists.length > 0 ? (
+          artists.slice(0, 3).map((a, idx) => (
+            <span key={a?.id || idx}>
+              {a?.id ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    navigate(`/artist/${a.id}`);
+                  }}
+                  className="hover:underline hover:text-zinc-200 cursor-pointer text-left inline"
+                >
+                  {a.name}
+                </button>
+              ) : (
+                <span>{a?.name}</span>
+              )}
+              {idx < Math.min(artists.length, 3) - 1 && ", "}
+            </span>
+          ))
+        ) : (
+          <span className="capitalize">{type}</span>
+        )}
+      </p>
+    </div>
+  );
+}

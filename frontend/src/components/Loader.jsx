@@ -1,22 +1,5 @@
-import { useState, CSSProperties } from "react";
-import { SyncLoader } from "react-spinners";
+import StudioLoader from "./StudioLoader";
 
-function Loader() {
-  let [loading, setLoading] = useState(true);
-
-  return (
-    <div className="sweet-loading flex w-full h-full items-center justify-center">
-
-      <SyncLoader
-        color="#fff"
-        loading={loading}
-        size={12}
-        aria-label="Loading Spinner"
-        data-testid="loader"
-        margin={5}
-      />
-    </div>
-  );
+export default function Loader({ label = "Loading", variant = "page" }) {
+  return <StudioLoader label={label} variant={variant} />;
 }
-
-export default Loader;

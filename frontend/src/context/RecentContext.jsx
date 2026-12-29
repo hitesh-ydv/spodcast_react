@@ -1,88 +1,76 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { useLoading } from "@/context/LoadingContext";
-import toast from "react-hot-toast";
+import { notify } from "@/utils/toast";
 
 const RecentContext = createContext();
-
 const API_URL = import.meta.env.VITE_API_URL2;
 
 export const RecentProvider = ({ children }) => {
   const [recentPlayed, setRecentPlayed] = useState([]);
   const [loading, setLoading] = useState(true);
-
   const { startLoading, finishLoading } = useLoading();
 
-  const removedFromRecent = () =>
-    toast.success("Removed from Recents", {
-      id: "recent-item",
-      style: {
-        background: "#fff",
-        color: "#000",
-        marginBottom: "100px",
-      },
-      duration: 2000,
-    });
-
-  // Load recent from backend
-  const fetchRecent = async () => {
+  const fetchRecent = useCallback(async () => {
     try {
       const token = localStorage.getItem("token");
-
       if (!token) {
         setLoading(false);
         return;
       }
 
       const res = await fetch(`${API_URL}/api/recent`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { Authorization: `Bearer ${token}` },
       });
 
       const data = await res.json();
-
-      if (data.success) {
+      if (data?.success && Array.isArray(data.data)) {
         setRecentPlayed(data.data);
       }
-      console.log(data.data, "Fetched Recent Played");
-    } catch (err) {
-      console.error(err);
+    } catch {
+      // Keep previous list on transient network error
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchRecent();
-  }, []);
+  }, [fetchRecent]);
 
-  const saveToRecent = async (item) => {
+  const saveToRecent = useCallback(async (item) => {
+    if (!item?.id) return;
 
     const recentItem = {
       itemType: item.type || "song",
       itemId: String(item.id),
-      title: item.name,
-      artists: JSON.stringify(item.artists || item.artists.primary || []),
-      image: item.image,
+      title: item.name || item.title || "",
+      artists: JSON.stringify(
+        Array.isArray(item.artists)
+          ? item.artists
+          : item.artists?.primary || []
+      ),
+      image: item.image || "",
     };
 
     setRecentPlayed((prev) => {
       const filtered = prev.filter((i) => {
         const id = String(i.itemId || i.item_id);
         const type = i.itemType || i.item_type;
-
-        return !(
-          id === recentItem.itemId &&
-          type === recentItem.itemType
-        );
+        return !(id === recentItem.itemId && type === recentItem.itemType);
       });
-
-      return [recentItem, ...filtered].slice(0, 10);
+      return [recentItem, ...filtered].slice(0, 12);
     });
 
     try {
       const token = localStorage.getItem("token");
-
+      if (!token) return;
       await fetch(`${API_URL}/api/recent`, {
         method: "POST",
         headers: {
@@ -90,90 +78,100 @@ export const RecentProvider = ({ children }) => {
           "Content-Type": "application/json",
         },
         body: JSON.stringify(recentItem),
-
       });
-    } catch (err) {
-      console.error(err);
+    } catch {
+      // Non-critical background sync
     }
-  };
+  }, []);
 
-  const removeRecent = async (itemType, itemId) => {
+  const removeRecent = useCallback(
+    async (itemType, itemId) => {
+      const prevSnapshot = recentPlayed;
+      try {
+        startLoading();
+        const token = localStorage.getItem("token");
+        if (!token) return;
+
+        setRecentPlayed((prev) =>
+          prev.filter((i) => {
+            const type = i.itemType || i.item_type;
+            const id = String(i.itemId || i.item_id);
+            return !(type === itemType && id === String(itemId));
+          })
+        );
+
+        const res = await fetch(
+          `${API_URL}/api/recent/${itemType}/${itemId}`,
+          {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${token}` },
+          }
+        );
+
+        if (!res.ok) {
+          throw new Error("Delete failed");
+        }
+
+        notify.success("Removed from Recents", { id: "recent-item" });
+      } catch {
+        setRecentPlayed(prevSnapshot);
+        notify.error("Couldn't remove item", { id: "recent-item" });
+      } finally {
+        finishLoading();
+      }
+    },
+    [recentPlayed, startLoading, finishLoading]
+  );
+
+  const clearRecent = useCallback(async () => {
     try {
       startLoading();
-
       const token = localStorage.getItem("token");
+      if (!token) return;
 
-      const res = await fetch(
-        `${API_URL}/api/recent/${itemType}/${itemId}`,
-        {
-          method: "DELETE",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
+      const res = await fetch(`${API_URL}/api/recent`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
 
-      if (!res.ok) {
-        throw new Error("Delete failed");
+      if (res.ok) {
+        setRecentPlayed([]);
+        notify.success("History cleared", { id: "recent-clear" });
       }
-
-      // ✅ Remove only after successful delete
-      setRecentPlayed((prev) =>
-        prev.filter((i) => {
-          const type = i.itemType || i.item_type;
-          const id = String(i.itemId || i.item_id);
-
-          return !(type === itemType && id === String(itemId));
-        })
-      );
-
-      removedFromRecent();
-    } catch (err) {
-      console.error(err);
+    } catch {
+      notify.error("Couldn't clear history", { id: "recent-clear" });
     } finally {
       finishLoading();
     }
-  };
+  }, [startLoading, finishLoading]);
 
-  // Clear all
-  const clearRecent = async () => {
-    try {
-      startLoading();
-      const token = localStorage.getItem("token");
-
-      await fetch(`${API_URL}/api/recent`, {
-        method: "DELETE",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-      finishLoading();
-
-      setRecentPlayed([]);
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const clearRecentPlayed = () => {
+  const clearRecentPlayed = useCallback(() => {
     setRecentPlayed([]);
-  };
+  }, []);
+
+  const value = useMemo(
+    () => ({
+      recentPlayed,
+      loading,
+      fetchRecent,
+      saveToRecent,
+      removeRecent,
+      clearRecent,
+      clearRecentPlayed,
+    }),
+    [
+      recentPlayed,
+      loading,
+      fetchRecent,
+      saveToRecent,
+      removeRecent,
+      clearRecent,
+      clearRecentPlayed,
+    ]
+  );
 
   return (
-    <RecentContext.Provider
-      value={{
-        recentPlayed,
-        loading,
-        fetchRecent,
-        saveToRecent,
-        removeRecent,
-        clearRecent,
-        clearRecentPlayed,
-      }}
-    >
-      {children}
-    </RecentContext.Provider>
+    <RecentContext.Provider value={value}>{children}</RecentContext.Provider>
   );
 };
 

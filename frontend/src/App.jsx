@@ -1,32 +1,40 @@
-import { BrowserRouter as Router, Routes, Route, useNavigate } from "react-router-dom";
-import Login from "./pages/auth/Login";
-import Signup from "./pages/auth/Signup";
-import DashboardLayout from "./pages/dashboard/DashboardLayout";
+import { lazy, Suspense, useEffect } from "react";
+import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
+import StudioToaster from "./components/StudioToaster";
 import AuthRoute from "./routes/AuthRoute";
 import ProtectedRoute from "./routes/ProtectedRoute";
 import { SearchProvider } from "./context/SearchContext";
-import './App.css'
 import { RecentProvider } from "./context/RecentContext";
 import { LibraryProvider } from "./context/LibraryContext";
+import { QuickPicksProvider } from "./context/QuickPicksContext";
+import { SettingsProvider } from "./context/SettingsContext";
 import { OfflineProvider } from "./context/OfflineProvider";
 import { ActivityProvider } from "./context/ActivityContext";
-import TopLoadingBar from "./components/TopLoadingBar";
 import { LoadingProvider } from "./context/LoadingContext";
-import { useEffect } from "react";
-import {
-  listenForLogout,
-} from "./utils/logoutChannel";
+import TopLoadingBar from "./components/TopLoadingBar";
+import StudioLoader from "./components/StudioLoader";
+import { listenForLogout } from "./utils/logoutChannel";
+import "./App.css";
+
+const Login = lazy(() => import("./pages/auth/Login"));
+const Signup = lazy(() => import("./pages/auth/Signup"));
+const DashboardLayout = lazy(() => import("./pages/dashboard/DashboardLayout"));
+
+function RouteFallback() {
+  return (
+    <div className="fixed inset-0 flex items-center justify-center bg-black">
+      <StudioLoader label="Starting Spodcast" />
+    </div>
+  );
+}
 
 function App() {
-
   useEffect(() => {
     const stopListening = listenForLogout(() => {
       localStorage.removeItem("token");
       localStorage.removeItem("user");
-
       window.location.href = "/login";
     });
-
     return stopListening;
   }, []);
 
@@ -34,77 +42,64 @@ function App() {
     const getSession = async () => {
       try {
         const res = await fetch(
-          'https://api.spodcast.workers.dev/api/session'
-        )
-
-        const data = await res.json()
-
-        sessionStorage.setItem(
-          'token',
-          data.token
-        )
-      } catch (err) {
-        console.error('Session Error:', err)
+          `${import.meta.env.VITE_API_URL}/api/session`
+        );
+        const data = await res.json();
+        if (data?.token) {
+          sessionStorage.setItem("token", data.token);
+        }
+      } catch {
+        // Handled by DashboardLayout retry/maintenance view
       }
+    };
+
+    if (!sessionStorage.getItem("token")) {
+      getSession();
     }
-
-    getSession()
-  }, [])
-
-  useEffect(() => {
-    const disableContextMenu = (e) => {
-      e.preventDefault();
-    };
-
-    document.addEventListener("contextmenu", disableContextMenu);
-
-    return () => {
-      document.removeEventListener("contextmenu", disableContextMenu);
-    };
   }, []);
 
   useEffect(() => {
     const activate = () => {
-
       const firstBtn = document.querySelector("button, a, input");
       if (firstBtn) firstBtn.focus();
     };
-
     document.addEventListener("tv-ready", activate);
-
-    return () => {
-      document.removeEventListener("tv-ready", activate);
-    };
+    return () => document.removeEventListener("tv-ready", activate);
   }, []);
 
   return (
     <LoadingProvider>
       <TopLoadingBar />
+      <StudioToaster />
 
-      <SearchProvider>
-        <RecentProvider>
-          <LibraryProvider>
-            <OfflineProvider>
-              <ActivityProvider>
+      <SettingsProvider>
+        <SearchProvider>
+          <RecentProvider>
+            <LibraryProvider>
+              <QuickPicksProvider>
+                <OfflineProvider>
+                  <ActivityProvider>
+                    <Router>
+                      <Suspense fallback={<RouteFallback />}>
+                        <Routes>
+                          <Route element={<AuthRoute />}>
+                            <Route path="/login" element={<Login />} />
+                            <Route path="/signup" element={<Signup />} />
+                          </Route>
 
-                <Router>
-
-                  <Routes>
-                    <Route element={<AuthRoute />}>
-                      <Route path="/login" element={<Login />} />
-                      <Route path="/signup" element={<Signup />} />
-                    </Route>
-
-                    <Route element={<ProtectedRoute />}>
-                      <Route path="/*" element={<DashboardLayout />} />
-                    </Route>
-                  </Routes>
-                </Router>
-              </ActivityProvider>
-            </OfflineProvider>
-          </LibraryProvider>
-        </RecentProvider>
-      </SearchProvider>
+                          <Route element={<ProtectedRoute />}>
+                            <Route path="/*" element={<DashboardLayout />} />
+                          </Route>
+                        </Routes>
+                      </Suspense>
+                    </Router>
+                  </ActivityProvider>
+                </OfflineProvider>
+              </QuickPicksProvider>
+            </LibraryProvider>
+          </RecentProvider>
+        </SearchProvider>
+      </SettingsProvider>
     </LoadingProvider>
   );
 }

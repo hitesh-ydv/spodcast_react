@@ -1,314 +1,454 @@
-import { useState, useEffect } from "react";
-import { useLibrary } from "../context/LibraryContext";
-import { LazyLoadImage } from "@tjoskar/react-lazyload-img";
-import LoadImage from "../assets/afterload.png";
-import fallbackImg from "../assets/playlist_cover.jpg";
-import { useNavigate } from "react-router-dom";
-import { TextWrap } from "lucide-react";
-import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react'
-import { motion } from "framer-motion";
+import { useMemo, useState, useEffect } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import {
+  Library,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  X,
+  ArrowUpDown,
+  Trash2,
+  Play,
+  Pause,
+  Loader2,
+} from "lucide-react";
+import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
+import { useLibrary } from "@/context/LibraryContext";
+import { useAudio } from "@/context/AudioContext";
+import { useCollectionPlayer } from "@/hooks/useCollectionPlayer";
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import SmartImage from "./SmartImage";
+import LikedCover from "./LikedCover";
+import Equalizer from "./Equalizer";
+import Tooltip from "./Tooltip";
+import StudioLoader from "./StudioLoader";
+import { getImageUrl, getSongId } from "@/utils/media";
 
-const LibrarySidebar = () => {
-  const {
-    likedSongs,
-    loadingLikes,
-    library,
-    loadingLibrary,
-    toggleLibrary,
-  } = useLibrary();
+const FILTERS = [
+  { key: "artists", label: "Artists", type: "artist" },
+  { key: "albums", label: "Albums", type: "album" },
+  { key: "playlists", label: "Playlists", type: "playlist" },
+];
+
+export default function LeftSidebar() {
+  const { likedSongs, loadingLikes, library, loadingLibrary, toggleLibrary } =
+    useLibrary();
+  const { isPlaying, playSong, currentSong, setPlaylistSongs, togglePlayPause } =
+    useAudio();
+  const { playCollection, isCollectionCurrent, isCollectionLoading } =
+    useCollectionPlayer();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [collapsed, setCollapsed] = useState(false);
-  const [isMobile, setIsMobile] = useState(window.innerWidth < 1100);
-
+  const [isCompactViewport, setIsCompactViewport] = useState(
+    typeof window !== "undefined" ? window.innerWidth < 1100 : false
+  );
   const [filter, setFilter] = useState(null);
   const [search, setSearch] = useState("");
+  const [showSearch, setShowSearch] = useState(false);
   const [sort, setSort] = useState("recent");
 
-  // responsive
   useEffect(() => {
-    const handleResize = () => setIsMobile(window.innerWidth < 1100);
-    window.addEventListener("resize", handleResize);
+    const handleResize = () => setIsCompactViewport(window.innerWidth < 1100);
+    window.addEventListener("resize", handleResize, { passive: true });
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  const finalCollapsed = isMobile || collapsed;
+  const finalCollapsed = isCompactViewport || collapsed;
 
-  // 🔁 toggle filter
-  const handleFilterClick = (type) => {
-    setFilter((prev) => (prev === type ? null : type));
-  };
+  const items = useMemo(() => {
+    let list = [...library];
 
-  const getItems = () => {
-    let items = [...library];
-
-    // Filter
     if (filter) {
-      const map = {
-        artists: "artist",
-        albums: "album",
-        playlists: "playlist",
-      };
-
-      items = items.filter(
-        (item) => item.itemType === map[filter]
+      const targetType = FILTERS.find((f) => f.key === filter)?.type;
+      list = list.filter(
+        (item) => (item.itemType || item.item_type) === targetType
       );
     }
 
-    // Search
-    if (search) {
-      items = items.filter((item) =>
-        item.title.toLowerCase().includes(search.toLowerCase())
-      );
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      list = list.filter((item) => (item.title || "").toLowerCase().includes(q));
     }
 
-    // Sort
     if (sort === "az") {
-      items.sort((a, b) => a.title.localeCompare(b.title));
+      list.sort((a, b) => (a.title || "").localeCompare(b.title || ""));
     }
 
-    return items;
-  };
+    return list;
+  }, [library, filter, search, sort]);
 
-  const items = getItems();
+  const isCurrentInLiked = likedSongs.some(
+    (s) => getSongId(s) === getSongId(currentSong)
+  );
+  const isLikedPlaying = isCurrentInLiked && isPlaying;
 
   return (
     <aside
-      className={`bg-[#12121A] p-1 rounded-md transition-all duration-300 mr-2 pl-2 flex flex-col h-full 
-  ${finalCollapsed ? "w-20" : "w-72 [@media(min-height:1000px)]:w-100"}`}
+      className={`studio-panel flex flex-col h-full shrink-0 transition-[width] duration-250 ease-out overflow-hidden ${
+        finalCollapsed ? "w-[74px]" : "w-[280px] xl:w-[320px]"
+      }`}
     >
-      {/* HEADER */}
-      <div className="flex justify-between items-center mb-4 px-2">
+      {/* Clean Spotify Header */}
+      <div
+        className={`flex items-center px-3.5 pt-3.5 pb-2 shrink-0 ${
+          finalCollapsed ? "justify-center" : "justify-between"
+        }`}
+      >
         {!finalCollapsed && (
-          <h2 className="text-lg font-semibold">Your Library</h2>
+          <button
+            type="button"
+            onClick={() => navigate("/library")}
+            className="flex items-center gap-2.5 text-[#b3b3b3] hover:text-white transition cursor-pointer px-1"
+          >
+            <Library size={22} />
+            <h2 className="text-[15px] font-bold tracking-tight">Your Library</h2>
+          </button>
         )}
 
-        {!isMobile && (
-          <button
-            onClick={() => setCollapsed(!collapsed)}
-            className="bg-[#222231] px-2 py-1 rounded font-bold ml-2 mt-2"
+        {!isCompactViewport && (
+          <Tooltip
+            content={collapsed ? "Expand Your Library" : "Collapse Your Library"}
+            placement="bottom"
           >
-            {finalCollapsed ? ">" : "<"}
-          </button>
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              aria-label={collapsed ? "Expand library" : "Collapse library"}
+              className="w-8 h-8 rounded-full flex items-center justify-center text-[#b3b3b3] hover:text-white hover:bg-white/[0.08] transition cursor-pointer btn-press"
+            >
+              {finalCollapsed ? (
+                <PanelLeftOpen size={18} />
+              ) : (
+                <PanelLeftClose size={18} />
+              )}
+            </button>
+          </Tooltip>
         )}
       </div>
 
-      {/* FILTERS */}
+      {/* Filter Chips + Collapsible Search/Sort Row (exact Spotify Your Library) */}
       {!finalCollapsed && (
-        <div className="flex gap-2 mb-3 flex-wrap">
-          {["artists", "albums", "playlists"].map((f) => (
-            <button
-              key={f}
-              onClick={() => handleFilterClick(f)}
-              className={`px-3 py-1 rounded-full text-sm capitalize ${filter === f
-                ? "bg-white text-black"
-                : "bg-[#222231] hover:bg-[#2b2b3e]"
-                }`}
-            >
-              {f}
-            </button>
-          ))}
+        <div className="px-3 pb-2 space-y-2 shrink-0">
+          <div className="flex gap-1.5 flex-wrap items-center">
+            {filter && (
+              <button
+                type="button"
+                aria-label="Clear filter"
+                onClick={() => setFilter(null)}
+                className="w-7 h-7 rounded-full bg-[#232323] hover:bg-[#2f2f2f] text-white flex items-center justify-center transition cursor-pointer"
+              >
+                <X size={13} />
+              </button>
+            )}
+            {FILTERS.map((f) => {
+              const active = filter === f.key;
+              return (
+                <button
+                  key={f.key}
+                  type="button"
+                  onClick={() =>
+                    setFilter((prev) => (prev === f.key ? null : f.key))
+                  }
+                  className={`h-7 px-3 rounded-full text-xs font-medium transition cursor-pointer ${
+                    active
+                      ? "bg-white text-black font-semibold"
+                      : "bg-[#232323] text-white hover:bg-[#2f2f2f]"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 min-h-[30px]">
+            {showSearch || search ? (
+              <div className="flex-1 flex items-center gap-2 h-8 px-2.5 rounded-md bg-[#232323] focus-within:bg-[#2a2a2a] transition">
+                <Search size={13} className="text-[#b3b3b3] shrink-0" />
+                <input
+                  type="text"
+                  autoFocus
+                  placeholder="Search in Your Library"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  onBlur={() => {
+                    if (!search.trim()) setShowSearch(false);
+                  }}
+                  className="w-full bg-transparent text-xs text-white placeholder:text-[#9a9a9a] outline-none"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearch("");
+                      setShowSearch(false);
+                    }}
+                    aria-label="Clear search"
+                    className="text-[#b3b3b3] hover:text-white cursor-pointer"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowSearch(true)}
+                aria-label="Search in Your Library"
+                className="w-7 h-7 rounded-full flex items-center justify-center text-[#b3b3b3] hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
+              >
+                <Search size={15} />
+              </button>
+            )}
+
+            <Menu as="div" className="relative shrink-0">
+              <MenuButton className="flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium text-[#b3b3b3] hover:text-white transition cursor-pointer">
+                <span>{sort === "recent" ? "Recents" : "A–Z"}</span>
+                <ArrowUpDown size={13} />
+              </MenuButton>
+
+              <MenuItems
+                anchor="bottom end"
+                className="z-50 mt-1 w-36 rounded-md border border-white/10 bg-[#282828] p-1 text-xs font-medium text-zinc-100 shadow-2xl focus:outline-none"
+              >
+                <MenuItem>
+                  <button
+                    type="button"
+                    onClick={() => setSort("recent")}
+                    className={`w-full text-left px-2.5 py-2 rounded data-[focus]:bg-white/10 cursor-pointer ${
+                      sort === "recent" ? "text-violet-300 font-semibold" : ""
+                    }`}
+                  >
+                    Recents
+                  </button>
+                </MenuItem>
+                <MenuItem>
+                  <button
+                    type="button"
+                    onClick={() => setSort("az")}
+                    className={`w-full text-left px-2.5 py-2 rounded data-[focus]:bg-white/10 cursor-pointer ${
+                      sort === "az" ? "text-violet-300 font-semibold" : ""
+                    }`}
+                  >
+                    Alphabetical
+                  </button>
+                </MenuItem>
+              </MenuItems>
+            </Menu>
+          </div>
         </div>
       )}
 
-      <div className="flex gap-3 items-center">
-        {/* SEARCH */}
-        {!finalCollapsed && (
-          <input
-            type="text"
-            placeholder="Search in library"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full mb-3 px-3 py-2 rounded bg-[#1d1d2f] text-sm outline-none"
+      {/* Scrollable Items */}
+      <div className="flex-1 overflow-y-auto studio-scroll px-2 pb-3 space-y-0.5">
+        {/* Liked Songs Row */}
+        {loadingLikes ? (
+          <StudioLoader
+            variant="inline"
+            label={finalCollapsed ? "" : "Syncing likes…"}
           />
-        )}
-
-        {!finalCollapsed && (
-          <Menu as="div" className="mb-3">
-
-            {/* 🔘 BUTTON (same look as your old one) */}
-            <MenuButton
-              className="w-full flex items-center gap-2 px-3 py-2.5 
-                 bg-[#1d1d2f] rounded text-sm 
-                 hover:bg-[#2a2a40] transition-all"
-            >
-              <TextWrap strokeWidth={2.5} size={16} />
-            </MenuButton>
-
-            {/* 📂 DROPDOWN */}
-            <MenuItems
-              anchor="bottom start"
-              className="w-32 gap-1 flex flex-col mt-2 origin-top rounded-md border border-white/10 
-                 bg-[#282828] p-2 text-sm text-white shadow-lg border-none outline-none
-                 transition duration-100 ease-out 
-                 data-[closed]:scale-95 data-[closed]:opacity-0"
-            >
-
-              <MenuItem>
+        ) : (
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => navigate("/liked")}
+            onKeyDown={(e) => e.key === "Enter" && navigate("/liked")}
+            className={`group w-full flex items-center ${
+              finalCollapsed ? "justify-center" : "gap-3"
+            } p-2 rounded-md transition-colors cursor-pointer text-left ${
+              location.pathname === "/liked"
+                ? "bg-white/[0.1]"
+                : "hover:bg-white/[0.06]"
+            }`}
+          >
+            <div className="relative shrink-0">
+              <LikedCover className="w-12 h-12 rounded-[4px]" iconSize={19} />
+              {!finalCollapsed && likedSongs.length > 0 && (
                 <button
-                  onClick={() => setSort("recent")}
-                  className={`w-full text-left px-3 py-2 rounded 
-            ${sort === "recent" ? "bg-white/10 text-white" : "text-gray-300"} 
-            hover:bg-white/10`}
+                  type="button"
+                  aria-label={isLikedPlaying ? "Pause Liked Songs" : "Play Liked Songs"}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPlaylistSongs(likedSongs);
+                    if (isCurrentInLiked) togglePlayPause();
+                    else playSong(getSongId(likedSongs[0]), likedSongs, true);
+                  }}
+                  className={`absolute inset-0 rounded-[4px] bg-black/55 flex items-center justify-center text-white transition-opacity cursor-pointer ${
+                    isLikedPlaying
+                      ? "opacity-100"
+                      : "opacity-0 group-hover:opacity-100"
+                  }`}
                 >
-                  Recent
+                  {isLikedPlaying ? (
+                    <Pause size={17} fill="currentColor" />
+                  ) : (
+                    <Play size={17} fill="currentColor" className="translate-x-[1px]" />
+                  )}
                 </button>
-              </MenuItem>
-
-              <MenuItem>
-                <button
-                  onClick={() => setSort("az")}
-                  className={`w-full text-left px-3 py-2 rounded 
-            ${sort === "az" ? "bg-white/10 text-white" : "text-gray-300"} 
-            hover:bg-white/10`}
-                >
-                  A–Z
-                </button>
-              </MenuItem>
-
-            </MenuItems>
-          </Menu>
-        )}
-
-      </div>
-
-      {/* ❤️ LIKED SONGS */}
-      {loadingLikes ? (
-        <div className="mb-2 px-1">
-          <div className="flex items-center gap-3 p-2">
-            {/* Cover */}
-            <div className="w-12 h-12 rounded bg-[#1d1d2f] animate-pulse" />
+              )}
+            </div>
 
             {!finalCollapsed && (
-              <div className="flex-1">
-                <div className="h-4 w-28 rounded-full bg-[#1d1d2f] animate-pulse mb-2" />
-                <div className="h-3 w-16 rounded-full bg-[#1d1d2f] animate-pulse" />
-              </div>
-            )}
-          </div>
-        </div>
-      ) : likedSongs.length > 0 && (
-        <div className="mb-1" onClick={() => navigate("/liked")}>
-          <div className="flex items-center gap-3 p-2 rounded hover:bg-[#1d1d2f] cursor-pointer">
-            <motion.div
-              initial={{ opacity: 0 }}
-              whileInView={{ opacity: 1 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.5 }}
-            >
-              <div className="w-12 h-12 flex items-center justify-center text-white font-bold">
-                <img
-                  // ref={imageRef2}
-                  src="https://misc.scdn.co/liked-songs/liked-songs-640.jpg"
-                  className="w-full h-full rounded object-cover"
-                  crossOrigin="anonymous"
-                />
-              </div>
-            </motion.div>
-
-            {!finalCollapsed && (
-              <div>
-                <p className="text-sm font-medium">Liked Songs</p>
-                <p className="text-sm text-[#A0A0B2]">
-                  {likedSongs.length} songs
+              <div className="min-w-0 flex-1">
+                <p
+                  className={`text-sm font-medium truncate ${
+                    isCurrentInLiked ? "text-violet-300" : "text-white"
+                  }`}
+                >
+                  Liked Songs
+                </p>
+                <p className="text-xs text-[#b3b3b3] truncate tabular-nums">
+                  Playlist • {likedSongs.length}{" "}
+                  {likedSongs.length === 1 ? "song" : "songs"}
                 </p>
               </div>
             )}
+
+            {!finalCollapsed && isCurrentInLiked && (
+              <Equalizer playing={isPlaying} className="mr-1 shrink-0" />
+            )}
           </div>
-        </div>
-      )}
+        )}
 
-      {/* LIBRARY */}
-      {loadingLibrary ? (
-        <ul className="space-y-1 mt-0">
-          {[...Array(8)].map((_, i) => (
-            <li
-              key={i}
-              className={`flex items-center ${finalCollapsed ? "justify-center" : "gap-3"
-                } p-2`}
-            >
-              {/* Image */}
-              <div
-                className={`w-12 h-12 ${i % 3 === 0 ? "rounded-full" : "rounded"
-                  } bg-[#1d1d2f] animate-pulse`}
-              />
+        {/* Saved Items */}
+        {loadingLibrary ? (
+          <StudioLoader
+            variant="inline"
+            label={finalCollapsed ? "" : "Syncing library…"}
+          />
+        ) : items.length > 0 ? (
+          items.map((item) => {
+            const itemId = item.itemId || item.item_id || item.id;
+            const itemType = item.itemType || item.item_type || item.type;
+            const route = `/${itemType}/${itemId}`;
+            const active = location.pathname === route;
+            const isPlayable =
+              itemType === "album" ||
+              itemType === "playlist" ||
+              itemType === "artist";
+            const isCurrent = isPlayable && isCollectionCurrent(itemType, itemId);
+            const isLoadingItem =
+              isPlayable && isCollectionLoading(itemType, itemId);
+            const isActivePlaying = isCurrent && isPlaying;
 
-              {!finalCollapsed && (
-                <div className="flex-1">
-                  <div className="h-4 w-3/4 rounded-full bg-[#1d1d2f] animate-pulse mb-2" />
-                  <div className="h-3 w-20 rounded-full bg-[#1d1d2f] animate-pulse" />
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        items.length > 0 && (
-          <ul className="space-y-0">
-            {items.map((item) => (
-              <>
-                <ContextMenu key={item.id}>
-                  <ContextMenuTrigger>
-                    <li
-                      key={item.itemId}
-                      onClick={() =>
-                        navigate(`/${item.itemType}/${item.itemId}`)
-                      }
-                      className={`flex items-center ${finalCollapsed ? "justify-center" : "gap-3"
-                        } p-2 rounded hover:bg-[#1d1d2f] cursor-pointer`}
-                    >
-                      <motion.div
-                        initial={{ opacity: 0 }}
-                        whileInView={{ opacity: 1 }}
-                        viewport={{ once: true }}
-                        transition={{ duration: 0.5 }}
-                      >
-                        <LazyLoadImage
-                          defaultImage={LoadImage}
-                          image={item.image || fallbackImg}
-                          draggable={false}
-                          onDragStart={(e) => e.preventDefault()}
-                          className={`w-12 h-12 ${item.itemType === "artist"
+            return (
+              <ContextMenu key={`${itemType}-${itemId}`}>
+                <ContextMenuTrigger asChild>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => navigate(route)}
+                    onKeyDown={(e) => e.key === "Enter" && navigate(route)}
+                    className={`group w-full flex items-center ${
+                      finalCollapsed ? "justify-center" : "gap-3"
+                    } p-2 rounded-md transition-colors cursor-pointer text-left ${
+                      active ? "bg-white/[0.1]" : "hover:bg-white/[0.06]"
+                    }`}
+                  >
+                    <div className="relative w-12 h-12 shrink-0">
+                      <SmartImage
+                        src={getImageUrl(item.image, 1)}
+                        alt={item.title}
+                        className={`w-12 h-12 object-cover ${
+                          itemType === "artist"
                             ? "rounded-full"
-                            : "rounded"
-                            }`}
-                        />
-                      </motion.div>
-
-                      {!finalCollapsed && (
-                        <div>
-                          <p className="text-sm font-medium line-clamp-1 hover:underline">
-                            {item.title}
-                          </p>
-                          <p className="text-sm text-[#A0A0B2] capitalize">
-                            {item.itemType}
-                          </p>
-                        </div>
+                            : "rounded-[4px]"
+                        }`}
+                      />
+                      {!finalCollapsed && isPlayable && (
+                        <button
+                          type="button"
+                          disabled={isLoadingItem}
+                          aria-label={isActivePlaying ? `Pause ${item.title}` : `Play ${item.title}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            playCollection({
+                              id: itemId,
+                              type: itemType,
+                              title: item.title,
+                              image: item.image,
+                            });
+                          }}
+                          className={`absolute inset-0 bg-black/55 flex items-center justify-center text-white transition-opacity cursor-pointer disabled:cursor-wait ${
+                            itemType === "artist"
+                              ? "rounded-full"
+                              : "rounded-[4px]"
+                          } ${
+                            isActivePlaying || isLoadingItem
+                              ? "opacity-100"
+                              : "opacity-0 group-hover:opacity-100"
+                          }`}
+                        >
+                          {isLoadingItem ? (
+                            <Loader2 size={16} className="animate-spin" />
+                          ) : isActivePlaying ? (
+                            <Pause size={17} fill="currentColor" />
+                          ) : (
+                            <Play
+                              size={17}
+                              fill="currentColor"
+                              className="translate-x-[1px]"
+                            />
+                          )}
+                        </button>
                       )}
-                    </li>
-                  </ContextMenuTrigger>
+                    </div>
 
-                  <ContextMenuContent className="w-56 bg-[#12121A] border border-white/10 text-white p-2 rounded-sm">
-                    <ContextMenuItem className="focus:bg-[#f4000024] text-red-600 focus:text-red-600 rounded-sm p-2 font-semibold">
-                      <button onClick={() => toggleLibrary(item, item.itemType || item.item_type || item.type)}>
-                        Remove from your Library
-                      </button>
-                    </ContextMenuItem>
-                  </ContextMenuContent>
-                </ContextMenu>
-              </>
-            ))}
-          </ul>
-        )
-      )}
+                    {!finalCollapsed && (
+                      <div className="min-w-0 flex-1">
+                        <p
+                          className={`text-sm font-medium truncate ${
+                            isCurrent ? "text-violet-300" : "text-white"
+                          }`}
+                        >
+                          {item.title}
+                        </p>
+                        <p className="text-xs text-[#b3b3b3] capitalize truncate">
+                          {itemType}
+                        </p>
+                      </div>
+                    )}
+
+                    {!finalCollapsed && isCurrent && (
+                      <Equalizer playing={isPlaying} className="mr-1 shrink-0" />
+                    )}
+                  </div>
+                </ContextMenuTrigger>
+
+                <ContextMenuContent className="w-52 bg-[#282828] border border-white/10 text-zinc-100 p-1 rounded-md shadow-2xl">
+                  <ContextMenuItem
+                    onClick={() => toggleLibrary(item, itemType)}
+                    className="flex items-center gap-2 text-red-400 focus:bg-red-500/15 focus:text-red-300 rounded px-2.5 py-2 text-xs font-semibold cursor-pointer"
+                  >
+                    <Trash2 size={14} />
+                    Remove from Library
+                  </ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
+            );
+          })
+        ) : (
+          !finalCollapsed && (
+            <div className="mt-4 mx-1 p-4 rounded-lg bg-[#1f1f1f] text-center">
+              <p className="text-xs font-bold text-white">
+                {search || filter ? "No matches found" : "Build your library"}
+              </p>
+              <p className="text-[11px] text-[#b3b3b3] mt-1 leading-relaxed">
+                {search || filter
+                  ? "Try clearing your filter or search."
+                  : "Save playlists, albums, and artists for quick access."}
+              </p>
+            </div>
+          )
+        )}
+      </div>
     </aside>
   );
-};
-
-export default LibrarySidebar;
+}

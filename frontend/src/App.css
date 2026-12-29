@@ -3,211 +3,19 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 
-@plugin "tailwindcss-animate";
-
 @custom-variant dark (&:is(.dark *));
 
-/* Define your theme variables */
 @theme {
   --color-back: #000000;
-  --color-theme: #12121A;
+  --color-surface: #121212;
+  --color-surface-elevated: #181818;
+  --color-theme: #121212;
   --color-obj: #b3b3b3;
-  --color-hover: #202020;
+  --color-hover: #282828;
   --color-w: #ffffff;
-}
-
-/* Disable text selection */
-body {
-  user-select: none;
-  -webkit-user-select: none; /* Safari */
-  -ms-user-select: none;     /* IE */
-}
-
-/* src/index.css */
-::-webkit-scrollbar {
-  width: 8px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background-color: #555;
-  /* Gray like Spotify */
-  border-radius: 10px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background-color: #777;
-}
-
-/* add this in your global CSS or tailwind.css */
-.scrollbar-hide::-webkit-scrollbar {
-  display: none;
-}
-
-.scrollbar-hide {
-  -ms-overflow-style: none;
-  /* IE and Edge */
-  scrollbar-width: none;
-  /* Firefox */
-}
-
-.image-wrapper {
-  position: relative;
-  overflow: hidden;
-  border-radius: 6px;
-}
-
-.play-button {
-  position: absolute;
-  bottom: 10px;
-  right: 10px;
-  width: 50px;
-  height: 50px;
-  border: none;
-  border-radius: 50%;
-  background: linear-gradient(
-  to bottom right,
-  rgb(168, 85, 247),
-  rgb(59, 130, 246)
-);
-  color: black;
-  font-size: 20px;
-  font-weight: bold;
-  opacity: 0;
-  transform: translateY(10px);
-  transition: all 0.25s ease;
-  cursor: pointer;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 1);
-  transition: all 0.2s ease;
-  /* subtle black shadow */
-}
-
-/* Show if active (current playing) */
-.play-button.active {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-}
-
-.play-button-topresults {
-  position: absolute;
-  bottom: 30px;
-  right: 30px;
-  width: 50px;
-  height: 50px;
-  border: none;
-  border-radius: 50%;
-  background: linear-gradient(
-  to bottom right,
-  rgb(168, 85, 247),
-  rgb(59, 130, 246)
-);
-  color: black;
-  font-size: 20px;
-  font-weight: bold;
-  opacity: 0; /* hidden by default */
-  transition: all 0.25s ease;
-  cursor: pointer;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 1);
-  transition: all 0.2s ease;
-}
-
-/* Show if active (current playing) */
-.play-button-topresults.active {
-  opacity: 1;
-}
-
-.image-wrapper:hover .play-button {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-  /* keep default scale */
-  transition: transform 0.3s ease, opacity 0.3s ease;
-  /* smooth animation */
-}
-
-.image-wrapper:hover .play-button-topresults {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-  /* keep default scale */
-  transition: transform 0.3s ease, opacity 0.3s ease;
-  /* smooth animation */
-}
-
-.topresult:hover .play-button {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-  /* keep default scale */
-  transition: transform 0.3s ease, opacity 0.3s ease;
-  /* smooth animation */
-}
-
-.topresult:hover .play-button-topresults {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-  /* keep default scale */
-  transition: transform 0.3s ease, opacity 0.3s ease;
-  /* smooth animation */
-}
-
-.play-button:hover {
-  filter: brightness(1.4);
-  /* //box-shadow: 0 0 25px rgba(168, 85, 247, 0.6); */
-}
-
-.play-button-topresults:hover {
-  filter: brightness(1.4);
-  /* box-shadow: 0 0 25px rgba(168, 85, 247, 0.6); */
-}
-
-.like-btn{
-  display: none;
-  transition: all 0.2 ease;
-}
-
-/* .like-btn:hover{
-  transform: scale(1.15);
-} */
-
-.recommended-cont2:hover .like-btn {
-  display: block;
-}
-
-/* Play/pause button */
-.play-btn {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;               /* hidden by default */
-  transition: opacity 0.25s ease, transform 0.25s ease;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background-color: rgba(0, 0, 0, 0.5);
-}
-
-.recommended-cont2:hover .play-btn {
-  opacity: 1;
-  transform: translate(0);
-}
-
-.custom-dark-tooltip {
-  background-color: #202020 !important;
-  color: #fff !important;
-  font-size: 0.9rem;
-  border-radius: 6px;
-  padding: 8px 10px;
-  box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
+  --color-brand: #8b5cf6;
+  --color-brand-hover: #9f75ff;
+  --color-brand-secondary: #7c3aed;
 }
 
 @theme inline {
@@ -215,6 +23,9 @@ body {
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -233,232 +44,539 @@ body {
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --animate-marquee: marquee var(--duration) infinite linear;
-  --animate-marquee-vertical: marquee-vertical var(--duration) linear infinite;
-  @keyframes marquee {
-  from {
-    transform: translateX(0);
-    }
-  to {
-    transform: translateX(calc(-100% - var(--gap)));
-    }
-  }
-  @keyframes marquee-vertical {
-  from {
-    transform: translateY(0);
-    }
-  to {
-    transform: translateY(calc(-100% - var(--gap)));
-    }
-  }
   --font-heading: var(--font-sans);
-  --font-sans: 'Geist Variable', sans-serif;
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6)
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
 }
 
-:root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-}
-
+:root,
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
-}
+  --radius: 0.5rem;
+  --bg-canvas: #000000;
+  --bg-panel: #121212;
+  --bg-elevated: #181818;
+  --bg-hover: #282828;
+  --border-subtle: rgba(255, 255, 255, 0.05);
+  --border-strong: rgba(255, 255, 255, 0.12);
+  --brand: #8b5cf6;
+  --brand-hover: #9f75ff;
+  --brand-soft: rgba(139, 92, 246, 0.16);
+  --brand-glow: rgba(139, 92, 246, 0.32);
 
-.container2 {
-  overflow-y: overlay; /* scrollbar floats over content */
-  scrollbar-gutter: stable both-edges;
-}
-
-button{
-  outline: none;
-}
-
-/* 🔥 Hide scrollbar by default */
-.scrollbar-hide {
-  scrollbar-width: none; /* Firefox */
-}
-
-.scrollbar-hide::-webkit-scrollbar {
-  width: 0px;
-  height: 0px;
-}
-
-/* 🔥 Show scrollbar on hover */
-.scrollbar-show:hover {
-  scrollbar-width: thin;
-}
-
-.scrollbar-show:hover::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.scrollbar-show:hover::-webkit-scrollbar-thumb {
-  background-color: rgba(255,255,255,0.2);
-  border-radius: 10px;
-}
-
-.scrollbar-show:hover::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-/* optional better animation */
-.like-animate {
-  transition: transform 0.2s ease, opacity 0.2s ease;
-}
-
-.like-animate:active {
-  transform: scale(0.85);
-}
-
-img {
-  -webkit-user-drag: none;
-  user-drag: none;
-  user-select: none;
-}
-
-.play-button2 {
-  position: absolute;
-  bottom: 10px;
-  right: 10px;
-  width: 50px;
-  height: 50px;
-  border: none;
-  border-radius: 50%;
-  background: linear-gradient(
-  to bottom right,
-  rgb(168, 85, 247),
-  rgb(59, 130, 246)
-);
-  color: black;
-  font-size: 20px;
-  font-weight: bold;
-  opacity: 0;
-  transform: translateY(10px);
-  transition: all 0.25s ease;
-  cursor: pointer;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 1);
-  transition: all 0.2s ease;
-  /* subtle black shadow */
-}
-
-/* Menu */
-.react-contexify {
-  --contexify-menu-bgColor: #12121A;
-  --contexify-menu-border-radius: 12px;
-  --contexify-menu-shadow: 0 12px 40px rgba(0, 0, 0, .45);
-
-  --contexify-item-color: #fff;
-
-  /* Your purple hover */
-  --contexify-activeItem-bgColor: rgba(124, 77, 255, 0.1);
-  --contexify-activeItem-color: #fff;
-
-  --contexify-separator-color: rgba(255,255,255,.08);
-
-  background: #12121A !important;
-  border: 1px solid rgba(255,255,255,.08);
-}
-
-/* Remove browser focus outline */
-.react-contexify__item:focus {
-  outline: none !important;
-}
-
-/* Force hover/active color */
-.react-contexify__item:hover,
-.react-contexify__item--active {
-  background: rgba(124, 77, 255, 0.1) !important;
-  color: white !important;
+  --background: #000000;
+  --foreground: #ffffff;
+  --card: #181818;
+  --card-foreground: #ffffff;
+  --popover: #282828;
+  --popover-foreground: #ffffff;
+  --primary: #8b5cf6;
+  --primary-foreground: #ffffff;
+  --secondary: #1f1f1f;
+  --secondary-foreground: #ffffff;
+  --muted: #242424;
+  --muted-foreground: #b3b3b3;
+  --accent: rgba(139, 92, 246, 0.16);
+  --accent-foreground: #ffffff;
+  --destructive: #f87171;
+  --border: rgba(255, 255, 255, 0.08);
+  --input: rgba(255, 255, 255, 0.12);
+  --ring: rgba(139, 92, 246, 0.6);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: var(--bg-canvas);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    overflow: hidden;
+  }
+
   body {
-    @apply bg-background text-foreground;
+    user-select: none;
+    -webkit-user-select: none;
   }
-  html {
-    @apply font-sans;
+
+  input,
+  textarea,
+  [data-selectable="true"] {
+    user-select: text;
+    -webkit-user-select: text;
   }
+
+  img {
+    -webkit-user-drag: none;
+    user-select: none;
+  }
+
+  button {
+    outline: none;
+  }
+}
+
+/* ===== Spotify-Inspired Matte Panel Surface ===== */
+.studio-panel {
+  background-color: var(--bg-panel);
+  border-radius: 8px;
+}
+
+/* Signature solid circular/pill action button (Violet instead of Spotify green) */
+.studio-gradient-btn {
+  background-color: var(--brand);
+  color: #ffffff;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.studio-gradient-btn:hover {
+  background-color: var(--brand-hover);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+}
+
+.studio-text-gradient {
+  color: #a78bfa;
+}
+
+/* ===== Custom Scrollbars (Spotify minimal style) ===== */
+.studio-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+.studio-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.studio-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.studio-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.18);
+  border-radius: 0;
+}
+
+.studio-scroll:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.32);
+}
+
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
+/* ===== Performance helper for long track lists ===== */
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 56px;
+}
+
+/* ===== Premium Hi-Fi Vinyl Ring Loader ===== */
+@keyframes vinyl-orbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes vinyl-arc-dash {
+  0% {
+    stroke-dashoffset: 250;
+  }
+  50% {
+    stroke-dashoffset: 75;
+  }
+  100% {
+    stroke-dashoffset: 250;
+  }
+}
+
+.vinyl-orbit {
+  animation: vinyl-orbit 2.4s linear infinite;
+  will-change: transform;
+}
+
+.vinyl-orbit-fast {
+  animation: vinyl-orbit 1.15s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite;
+  will-change: transform;
+}
+
+.vinyl-arc {
+  animation: vinyl-arc-dash 2s ease-in-out infinite;
+}
+
+.vinyl-grooves {
+  background:
+    repeating-radial-gradient(
+      circle at center,
+      rgba(255, 255, 255, 0.04) 0px,
+      rgba(255, 255, 255, 0.04) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    conic-gradient(
+      from 0deg,
+      rgba(255, 255, 255, 0.1) 0deg,
+      transparent 45deg,
+      transparent 175deg,
+      rgba(167, 139, 250, 0.18) 215deg,
+      transparent 265deg,
+      rgba(255, 255, 255, 0.08) 330deg,
+      rgba(255, 255, 255, 0.1) 360deg
+    ),
+    #111111;
+}
+
+@keyframes loader-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.loader-sweep-track {
+  position: relative;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.loader-sweep-bar {
+  position: absolute;
+  inset: 0;
+  width: 42%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent, #a78bfa, #8b5cf6, transparent);
+  animation: loader-sweep 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
+@keyframes loader-halo {
+  0%, 100% {
+    transform: scale(0.92);
+    opacity: 0.35;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 0.6;
+  }
+}
+
+.loader-halo {
+  animation: loader-halo 2.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* ===== Subtle Micro-Animations ===== */
+@keyframes page-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.page-enter {
+  animation: page-enter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes fade-up-soft {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.fade-up-soft {
+  animation: fade-up-soft 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.stagger-1 { animation-delay: 30ms; }
+.stagger-2 { animation-delay: 70ms; }
+.stagger-3 { animation-delay: 110ms; }
+.stagger-4 { animation-delay: 150ms; }
+.stagger-5 { animation-delay: 190ms; }
+.stagger-6 { animation-delay: 230ms; }
+
+@keyframes panel-enter-right {
+  0% {
+    opacity: 0;
+    transform: translate3d(14px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.panel-enter-right {
+  animation: panel-enter-right 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes heart-pop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.28); }
+  68% { transform: scale(0.92); }
+  100% { transform: scale(1); }
+}
+
+.heart-pop {
+  animation: heart-pop 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.card-lift {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.2s ease;
+}
+
+.card-lift:hover {
+  transform: translateY(-2px);
+}
+
+.btn-press {
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.btn-press:active {
+  transform: scale(0.93);
+}
+
+/* ===== CSS Equalizer Bars ===== */
+@keyframes eq-bounce {
+  0%, 100% { transform: scaleY(0.28); }
+  50% { transform: scaleY(1); }
+}
+
+.eq-bar {
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: #a78bfa;
+  transform-origin: bottom;
+  animation: eq-bounce 0.85s ease-in-out infinite;
+}
+
+.eq-bar:nth-child(2) {
+  animation-delay: -0.3s;
+  animation-duration: 0.7s;
+}
+
+.eq-bar:nth-child(3) {
+  animation-delay: -0.55s;
+  animation-duration: 0.95s;
+}
+
+.eq-bar.paused {
+  animation: none;
+  transform: scaleY(0.32);
+  opacity: 0.7;
+}
+
+/* ===== Ambient Login Orbs (GPU-only) ===== */
+@keyframes aurora-float-1 {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(32px, -24px, 0) scale(1.08); }
+}
+
+@keyframes aurora-float-2 {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1.04); }
+  50% { transform: translate3d(-36px, 28px, 0) scale(0.96); }
+}
+
+@keyframes spin-slow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.aurora-1 {
+  animation: aurora-float-1 16s ease-in-out infinite;
+  will-change: transform;
+}
+
+.aurora-2 {
+  animation: aurora-float-2 20s ease-in-out infinite;
+  will-change: transform;
+}
+
+.spin-vinyl {
+  animation: spin-slow 14s linear infinite;
+  will-change: transform;
+}
+
+/* ===== Smooth Media Range Input (Volume) ===== */
+input[type="range"].studio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: #4d4d4d;
+  cursor: pointer;
+}
+
+input[type="range"].studio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #ffffff;
+  opacity: 0;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+input[type="range"].studio-slider:hover::-webkit-slider-thumb,
+input[type="range"].studio-slider:focus::-webkit-slider-thumb {
+  opacity: 1;
+  transform: scale(1.05);
+}
+
+input[type="range"].studio-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: none;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+/* ===== Portal Tooltip (never clipped, auto-flips, hides on click/leave) ===== */
+.studio-tooltip-portal {
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: #282828;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  max-width: 240px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+  transition: opacity 0.12s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+.studio-tooltip-portal.is-top {
+  transform: translate3d(0, 3px, 0);
+}
+
+.studio-tooltip-portal.is-bottom {
+  transform: translate3d(0, -3px, 0);
+}
+
+.studio-tooltip-portal.is-visible {
+  transform: translate3d(0, 0, 0);
+}
+
+/* ===== Card Hover Play Button (Spotify crisp pop-up) ===== */
+.media-card .card-play-btn {
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.2s cubic-bezier(0.2, 0.8, 0.2, 1),
+    transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 0.15s ease;
+}
+
+.media-card:hover .card-play-btn,
+.media-card:focus-within .card-play-btn,
+.media-card .card-play-btn.active {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* ===== Silky Smooth Toast Animations ===== */
+@keyframes toast-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes toast-exit {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.96);
+  }
+}
+
+.studio-toast-in {
+  animation: toast-enter 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.studio-toast-out {
+  animation: toast-exit 0.2s cubic-bezier(0.4, 0, 1, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* Responsive toast clearance above player bar + mobile mini-player */
+.studio-toaster-offset {
+  bottom: 98px !important;
+  z-index: 99999 !important;
+}
+
+@media (max-width: 767px) {
+  .studio-toaster-offset {
+    bottom: 136px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vinyl-orbit,
+  .vinyl-orbit-fast,
+  .vinyl-arc,
+  .loader-sweep-bar,
+  .loader-halo,
+  .page-enter,
+  .fade-up-soft,
+  .panel-enter-right,
+  .heart-pop,
+  .eq-bar,
+  .aurora-1,
+  .aurora-2,
+  .spin-vinyl,
+  .studio-toast-in,
+  .studio-toast-out,
+  .studio-tooltip-portal {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }

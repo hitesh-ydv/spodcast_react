@@ -1,23 +1,25 @@
-// src/pages/ErrorPage.jsx
-import React from "react";
 import { Link } from "react-router-dom";
+import { Disc3 } from "lucide-react";
 
-const ErrorPage = () => {
+export default function ErrorPage() {
   return (
-    <div className="flex flex-col items-center justify-center h-full bg-[#12121A] text-white px-4">
-      <h1 className="text-6xl font-bold mb-4">404</h1>
-      <h2 className="text-2xl mb-6">Page Not Found</h2>
-      <p className="text-[#A0A0B2] mb-6">
-        Oops! The page you are looking for does not exist.
+    <div className="flex flex-col items-center justify-center h-full min-h-[60vh] text-white px-6 text-center">
+      <div className="w-16 h-16 rounded-2xl bg-violet-500/15 border border-violet-500/25 flex items-center justify-center text-violet-400 mb-5">
+        <Disc3 size={30} />
+      </div>
+      <h1 className="text-6xl font-black tracking-tight studio-text-gradient">
+        404
+      </h1>
+      <h2 className="text-xl font-bold mt-2">Track not found</h2>
+      <p className="text-zinc-400 text-sm mt-1.5 mb-7 max-w-sm">
+        The page you're looking for doesn't exist or may have been moved.
       </p>
       <Link
         to="/"
-        className="bg-green-600 px-6 py-3 rounded-full font-semibold hover:bg-green-500 transition"
+        className="studio-gradient-btn px-6 py-2.5 rounded-full text-sm font-semibold text-white transition"
       >
-        Go to Dashboard
+        Back to Home
       </Link>
     </div>
   );
-};
-
-export default ErrorPage;
+}

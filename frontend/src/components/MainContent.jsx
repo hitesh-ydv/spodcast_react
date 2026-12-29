@@ -1,185 +1,86 @@
-import { Routes, Route, Outlet, useLocation } from "react-router-dom";
-import Home from "../pages/nested/Home";
-import Search from "../pages/nested/Search";
-import UserProfile from "../pages/nested/UserProfile";
-import { useEffect, useRef, useState } from "react";
-import axios from "axios";
-import Notifications from "../pages/nested/Notifications";
-import ErrorPage from "../pages/dashboard/ErrorPage";
-import Loader from "./Loader";
-import Artist from "../pages/nested/Artist";
-import Track from "../pages/nested/Song";
-import { useSearch } from "../context/SearchContext";
-import { useScrollStore } from "../context/useScrollStore";
-import Playlist from "../pages/nested/Playlist";
-import Album from "../pages/nested/Album";
-import LikedSong from "@/pages/nested/LikedSong";
-const API_URL = import.meta.env.VITE_API_URL;
+import { lazy, Suspense, useEffect, useRef } from "react";
+import { Routes, Route, useLocation } from "react-router-dom";
+import StudioLoader from "./StudioLoader";
+
+const Home = lazy(() => import("../pages/nested/Home"));
+const Search = lazy(() => import("../pages/nested/Search"));
+const UserProfile = lazy(() => import("../pages/nested/UserProfile"));
+const Notifications = lazy(() => import("../pages/nested/Notifications"));
+const Artist = lazy(() => import("../pages/nested/Artist"));
+const Track = lazy(() => import("../pages/nested/Song"));
+const Playlist = lazy(() => import("../pages/nested/Playlist"));
+const Album = lazy(() => import("../pages/nested/Album"));
+const LikedSong = lazy(() => import("../pages/nested/LikedSong"));
+const LibraryPage = lazy(() => import("../pages/nested/Library"));
+const ErrorPage = lazy(() => import("../pages/dashboard/ErrorPage"));
 
 export default function MainContent() {
-  const [data, setData] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const { query } = useSearch();
-  const [topResults, setTopResults] = useState([]);
-  const [songs, setSongs] = useState([]);
-  const [playlists, setPlaylists] = useState([]);
-  const [albums, setAlbums] = useState([]);
-  const [artists, setArtists] = useState([]);
-  const [loading2, setLoading2] = useState(false);
-
-  const [homePlaylists, setHomePlaylists] = useState({
-    punjabi: [],
-    hindi: [],
-    haryanvi: []
-  });
-
   const scrollRef = useRef(null);
+  const scrollPositionsRef = useRef({});
   const { pathname } = useLocation();
-  const { positions, setPosition } = useScrollStore();
 
-  // ✅ Restore previous scroll position when route changes
+  // Restore scroll position per route without triggering any React re-renders
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    if (positions[pathname]) {
-      el.scrollTop = positions[pathname];
-    } else {
-      el.scrollTop = 0; // default to top if no saved position
-    }
-  }, [pathname, positions]);
+    el.scrollTop = scrollPositionsRef.current[pathname] || 0;
+  }, [pathname]);
 
-  // ✅ Save scroll position on scroll
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
 
     const handleScroll = () => {
-      setPosition(pathname, el.scrollTop);
+      scrollPositionsRef.current[pathname] = el.scrollTop;
     };
 
-    el.addEventListener("scroll", handleScroll);
+    el.addEventListener("scroll", handleScroll, { passive: true });
     return () => el.removeEventListener("scroll", handleScroll);
-  }, [pathname, setPosition]);
-
-
-  useEffect(() => {
-    if (!query) {
-      setTopResults([]);
-      setSongs([]);
-      setPlaylists([]);
-      setAlbums([]);
-      setArtists([]);
-      return;
-    }
-
-    const fetchAll = async () => {
-      setLoading2(true);
-      try {
-        const encoded = encodeURIComponent(query);
-
-        // Run all API requests in parallel using Promise.all()
-        const [
-          topRes,
-          songsRes,
-          playlistsRes,
-          albumsRes,
-          artistsRes
-        ] = await Promise.all([
-          axios.get(`${API_URL}/api/search?query=${encoded}`,{
-            headers: {
-              Authorization: `Bearer ${sessionStorage.getItem('token')}`
-            }
-          }),
-          axios.get(`${API_URL}/api/search/songs?query=${encoded}&limit=20`,{
-            headers: {
-              Authorization: `Bearer ${sessionStorage.getItem('token')}`
-            }
-          }),
-          axios.get(`${API_URL}/api/search/playlists?query=${encoded}&limit=20`,{
-            headers: {
-              Authorization: `Bearer ${sessionStorage.getItem('token')}`
-            }
-          }),
-          axios.get(`${API_URL}/api/search/albums?query=${encoded}&limit=20`,{
-            headers: {
-              Authorization: `Bearer ${sessionStorage.getItem('token')}`
-            }
-          }),
-          axios.get(`${API_URL}/api/search/artists?query=${encoded}&limit=20`,{
-            headers: {
-              Authorization: `Bearer ${sessionStorage.getItem('token')}`
-            }
-          })
-        ]);
-
-
-        // Set states safely with fallback defaults
-        setTopResults(topRes.data.data.topQuery?.results || []);
-        setSongs(songsRes.data.data.results || []);
-        setPlaylists(playlistsRes.data.data.results || []);
-        setAlbums(albumsRes.data.data.results || []);
-        setArtists(artistsRes.data.data.results || []);
-      } catch (err) {
-        console.error("❌ Error fetching search data:", err);
-        setTopResults([]);
-        setSongs([]);
-        setPlaylists([]);
-        setAlbums([]);
-        setArtists([]);
-      } finally {
-        setLoading2(false);
-      }
-    };
-
-    // Debounce search to avoid too many API hits
-    const timeoutId = setTimeout(fetchAll, 500);
-    return () => clearTimeout(timeoutId);
-  }, [query]);
-
-
-  useEffect(() => {
-    const fetchHomeData = async () => {
-      try {
-        const { data } = await axios.get(`${API_URL}/api/home`,{
-          headers: {
-            Authorization: `Bearer ${sessionStorage.getItem('token')}`
-          }
-        });
-        setData(data.data);
-      } catch (error) {
-        console.error('❌ Home error:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchHomeData();
-  }, []);
-
+  }, [pathname]);
 
   return (
-    <main
+    <div
       ref={scrollRef}
-      className="flex-1 overflow-y-auto max-h-full max-w-full rounded-md bg-[#12121A]"
+      className="studio-panel flex-1 min-w-0 h-full overflow-y-auto overflow-x-hidden studio-scroll"
     >
-      <Routes>
-        <Route
-          path="/"
-          element={<Home data={data} loading={loading} />}
-        />
-        <Route path="/search" element={<Search songs={songs} topResults={topResults} playlists={playlists} albums={albums} artists={artists} loading2={loading2} query={query} />} />
-        <Route path="/user/:userid" element={<UserProfile />} />
-        <Route path="/notifications" element={<Notifications />} />
-        <Route path="/artist/:id" element={<Artist />} />
-        <Route path="/song/:id" element={<Track />} />
-        <Route path="/playlist/:id" element={<Playlist />} />
-        <Route path="/album/:id" element={<Album />} />
-        <Route path="/liked" element={<LikedSong />} />
-        <Route path="*" element={<ErrorPage />} />
-
-      </Routes>
-
-      <Outlet />
-    </main>
+      <div key={pathname} className="page-enter min-h-full">
+        <Suspense fallback={<StudioLoader label="Loading" />}>
+          <Routes>
+            <Route
+              path="/"
+              element={
+                <Suspense fallback={<StudioLoader label="Curating your feed" />}>
+                  <Home />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/search"
+              element={
+                <Suspense fallback={<StudioLoader label="Opening search" />}>
+                  <Search />
+                </Suspense>
+              }
+            />
+            <Route path="/user/:userid" element={<UserProfile />} />
+            <Route path="/notifications" element={<Notifications />} />
+            <Route
+              path="/artist/:id"
+              element={
+                <Suspense fallback={<StudioLoader label="Loading artist" />}>
+                  <Artist />
+                </Suspense>
+              }
+            />
+            <Route path="/song/:id" element={<Track />} />
+            <Route path="/playlist/:id" element={<Playlist />} />
+            <Route path="/album/:id" element={<Album />} />
+            <Route path="/liked" element={<LikedSong />} />
+            <Route path="/library" element={<LibraryPage />} />
+            <Route path="*" element={<ErrorPage />} />
+          </Routes>
+        </Suspense>
+      </div>
+    </div>
   );
 }

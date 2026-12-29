@@ -1,106 +1,143 @@
 import { useQuery } from "@tanstack/react-query";
+import axios from "axios";
 import api from "../api/api";
 
+const API_URL2 = import.meta.env.VITE_API_URL2;
+
+export const useCurrentUser = () => {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+
+  return useQuery({
+    queryKey: ["current-user", token],
+    queryFn: async ({ signal }) => {
+      if (!token) return null;
+      const { data } = await axios.get(`${API_URL2}/api/user/me`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal,
+        timeout: 10000,
+      });
+      return data?.user || null;
+    },
+    enabled: !!token,
+    staleTime: 1000 * 60 * 15,
+  });
+};
+
+export const useHome = () => {
+  return useQuery({
+    queryKey: ["home"],
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get("/api/home", { signal });
+      return data?.data || {};
+    },
+    staleTime: 1000 * 60 * 10,
+  });
+};
+
+export const useSearchResults = (query) => {
+  const trimmed = (query || "").trim();
+
+  return useQuery({
+    queryKey: ["search", trimmed.toLowerCase()],
+    queryFn: async ({ signal }) => {
+      const encoded = encodeURIComponent(trimmed);
+      const [topRes, songsRes, playlistsRes, albumsRes, artistsRes] =
+        await Promise.all([
+          api.get(`/api/search?query=${encoded}`, { signal }),
+          api.get(`/api/search/songs?query=${encoded}&limit=20`, { signal }),
+          api.get(`/api/search/playlists?query=${encoded}&limit=20`, { signal }),
+          api.get(`/api/search/albums?query=${encoded}&limit=20`, { signal }),
+          api.get(`/api/search/artists?query=${encoded}&limit=20`, { signal }),
+        ]);
+
+      return {
+        topResults: topRes.data?.data?.topQuery?.results || [],
+        songs: songsRes.data?.data?.results || [],
+        playlists: playlistsRes.data?.data?.results || [],
+        albums: albumsRes.data?.data?.results || [],
+        artists: artistsRes.data?.data?.results || [],
+      };
+    },
+    enabled: trimmed.length > 0,
+    staleTime: 1000 * 60 * 5,
+    placeholderData: (prev) => prev,
+  });
+};
+
 export const useArtist = (id) => {
-    return useQuery({
-        queryKey: ["artist", id],
-
-        queryFn: async () => {
-            const { data } = await api.get(
-                `/api/artists/${id}`
-            );
-
-            return data.data;
-        },
-
-        enabled: !!id,
-        staleTime: 1000 * 60 * 10,
-    });
+  return useQuery({
+    queryKey: ["artist", id],
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get(`/api/artists/${id}`, { signal });
+      return data.data;
+    },
+    enabled: !!id,
+    staleTime: 1000 * 60 * 10,
+  });
 };
 
 export const usePlaylist = (id) => {
-    return useQuery({
-        queryKey: ["playlist", id],
-
-        queryFn: async () => {
-            const { data } = await api.get(
-                `/api/playlists?id=${id}&page=0&limit=50`
-            );
-
-            return data.data;
-        },
-
-        enabled: !!id,
-        staleTime: 1000 * 60 * 10,
-    });
+  return useQuery({
+    queryKey: ["playlist", id],
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get(
+        `/api/playlists?id=${id}&page=0&limit=50`,
+        { signal }
+      );
+      return data.data;
+    },
+    enabled: !!id,
+    staleTime: 1000 * 60 * 10,
+  });
 };
 
 export const useSong = (id) => {
-    const songQuery = useQuery({
-        queryKey: ["song", id],
+  const songQuery = useQuery({
+    queryKey: ["song", id],
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get(`/api/songs/${id}`, { signal });
+      return data.data;
+    },
+    enabled: !!id,
+    staleTime: 1000 * 60 * 10,
+  });
 
-        queryFn: async () => {
-            const { data } = await api.get(
-                `/api/songs/${id}`
-            );
+  const lyricsQuery = useQuery({
+    queryKey: ["lyrics", id],
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get(`/api/songs/${id}/lyrics`, { signal });
+      return data.data?.lyrics || "";
+    },
+    enabled: !!id,
+    staleTime: Infinity,
+  });
 
-            return data.data;
-        },
+  const recommendationsQuery = useQuery({
+    queryKey: ["recommendations", id],
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get(`/api/songs/${id}/suggestions`, { signal });
+      return data.data || [];
+    },
+    enabled: !!id,
+    staleTime: 1000 * 60 * 30,
+  });
 
-        enabled: !!id,
-        staleTime: 1000 * 60 * 10,
-    });
-
-    const lyricsQuery = useQuery({
-        queryKey: ["lyrics", id],
-
-        queryFn: async () => {
-            const { data } = await api.get(
-                `/api/songs/${id}/lyrics`
-            );
-
-            return data.data?.lyrics || "Lyrics not available";
-        },
-
-        enabled: !!id,
-        staleTime: Infinity,
-    });
-
-    const recommendationsQuery = useQuery({
-        queryKey: ["recommendations", id],
-
-        queryFn: async () => {
-            const { data } = await api.get(
-                `/api/songs/${id}/suggestions&limit=10`
-            );
-
-            return data.data;
-        },
-
-        enabled: !!id,
-        staleTime: 1000 * 60 * 30,
-    });
-
-    return {
-        songQuery,
-        lyricsQuery,
-        recommendationsQuery,
-    };
+  return {
+    songQuery,
+    lyricsQuery,
+    recommendationsQuery,
+  };
 };
 
 export const useAlbum = (id) => {
-    return useQuery({
-        queryKey: ["album", id],
-
-        queryFn: async () => {
-            const { data } = await api.get(
-                `/api/albums?id=${id}`
-            );
-
-            return data.data;
-        },
-
-        enabled: !!id,
-        staleTime: 1000 * 60 * 10,
-    });
+  return useQuery({
+    queryKey: ["album", id],
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get(`/api/albums?id=${id}`, { signal });
+      return data.data;
+    },
+    enabled: !!id,
+    staleTime: 1000 * 60 * 10,
+  });
 };
