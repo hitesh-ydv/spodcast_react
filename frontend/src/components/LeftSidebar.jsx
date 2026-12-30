@@ -100,6 +100,24 @@ export default function LeftSidebar() {
   const [dropFlash, setDropFlash] = useState(null); // "library" | "liked" | null
   const libraryDepthRef = useRef(0);
   const likedDepthRef = useRef(0);
+  const wasCollapsedBeforeMessagesRef = useRef(null);
+  const prevIsMessagesRef = useRef(false);
+
+  const isMessagesRoute = location.pathname.startsWith("/messages");
+
+  // Auto-collapse Left Sidebar when entering Messages, restore when leaving
+  useEffect(() => {
+    if (isMessagesRoute && !prevIsMessagesRef.current) {
+      wasCollapsedBeforeMessagesRef.current = collapsed;
+      if (!collapsed) setCollapsed(true);
+    } else if (!isMessagesRoute && prevIsMessagesRef.current) {
+      if (wasCollapsedBeforeMessagesRef.current !== null) {
+        setCollapsed(wasCollapsedBeforeMessagesRef.current);
+        wasCollapsedBeforeMessagesRef.current = null;
+      }
+    }
+    prevIsMessagesRef.current = isMessagesRoute;
+  }, [isMessagesRoute, collapsed]);
 
   useEffect(() => {
     const unsubscribe = subscribeSpodcastDrag((item) => {
