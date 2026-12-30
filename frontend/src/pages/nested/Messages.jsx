@@ -621,12 +621,12 @@ export default function Messages() {
   );
 
   return (
-    <div className="h-full flex bg-[#121212] overflow-hidden">
+    <div className="h-full w-full min-h-0 min-w-0 flex bg-[#121212] overflow-hidden">
       {/* ==================== LEFT PANE: INBOX & SEARCH ==================== */}
       <aside
         className={`${
           routeConvId ? "hidden md:flex" : "flex"
-        } flex-col w-full md:w-[300px] lg:w-[340px] border-r border-white/[0.07] shrink-0 h-full`}
+        } flex-col w-full md:w-[230px] lg:w-[255px] xl:w-[285px] 2xl:w-[320px] border-r border-white/[0.07] shrink-0 h-full min-h-0 overflow-hidden`}
       >
         {/* Header */}
         <div className="px-4 pt-4 pb-3 flex items-center justify-between gap-2 shrink-0">
@@ -1023,7 +1023,7 @@ export default function Messages() {
       <main
         className={`${
           routeConvId ? "flex" : "hidden md:flex"
-        } flex-1 flex-col min-w-0 h-full bg-[#0e0e12]`}
+        } flex-1 flex-col min-w-0 min-h-0 h-full bg-[#0e0e12] overflow-hidden`}
       >
         {!routeConvId ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
@@ -1079,25 +1079,27 @@ export default function Messages() {
                   type="button"
                   onClick={handleSendBlendInvite}
                   title="Send Blend invite"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-400/25 text-fuchsia-200 text-xs font-semibold transition cursor-pointer"
+                  aria-label="Send Blend invite"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-400/25 text-fuchsia-200 text-xs font-semibold transition cursor-pointer shrink-0"
                 >
                   <Users size={13} />
-                  <span className="hidden sm:inline">Blend</span>
+                  <span className="hidden xl:inline">Blend</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleSendRoomInvite}
                   title="Invite to Listening Room"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-violet-500/15 hover:bg-violet-500/25 border border-violet-400/25 text-violet-200 text-xs font-semibold transition cursor-pointer"
+                  aria-label="Invite to Listening Room"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-violet-500/15 hover:bg-violet-500/25 border border-violet-400/25 text-violet-200 text-xs font-semibold transition cursor-pointer shrink-0"
                 >
                   <Radio size={13} />
-                  <span className="hidden sm:inline">Room</span>
+                  <span className="hidden xl:inline">Room</span>
                 </button>
               </div>
             </header>
 
             {/* Messages Scroll */}
-            <div className="flex-1 overflow-y-auto studio-scroll px-3 sm:px-5 py-4 space-y-2.5">
+            <div className="flex-1 min-h-0 overflow-y-auto studio-scroll px-3 sm:px-5 py-4 space-y-2.5">
               {messages.length === 0 ? (
                 <div className="py-16 text-center text-xs text-zinc-500">
                   Say hi or share the song you&apos;re vibing to 🎵
@@ -1336,24 +1338,26 @@ export default function Messages() {
             {/* Composer */}
             <form
               onSubmit={handleComposerSubmit}
-              className="flex items-center gap-2 px-3 sm:px-4 py-3 border-t border-white/[0.07] bg-[#121216] shrink-0"
+              className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2.5 sm:py-3 border-t border-white/[0.07] bg-[#121216] shrink-0 w-full min-w-0"
             >
               <button
                 type="button"
                 onClick={() => setSongPickerOpen(true)}
                 title="Share a song"
-                className="p-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-violet-300 transition cursor-pointer shrink-0"
+                aria-label="Share a song"
+                className="w-9 h-9 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-violet-300 flex items-center justify-center transition cursor-pointer shrink-0"
               >
-                <Music2 size={17} />
+                <Music2 size={16} />
               </button>
 
               <button
                 type="button"
                 onClick={() => setLyricModalOpen(true)}
                 title="Share a lyric quote"
-                className="p-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-fuchsia-300 transition cursor-pointer shrink-0"
+                aria-label="Share a lyric quote"
+                className="w-9 h-9 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-fuchsia-300 flex items-center justify-center transition cursor-pointer shrink-0"
               >
-                <Quote size={16} />
+                <Quote size={15} />
               </button>
 
               {currentSong && (
@@ -1361,10 +1365,11 @@ export default function Messages() {
                   type="button"
                   onClick={() => handleSendSong(currentSong)}
                   title={`Send Now Playing: ${getSongTitle(currentSong)}`}
-                  className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/25 text-emerald-200 text-[11px] font-semibold transition cursor-pointer shrink-0"
+                  aria-label="Send currently playing song"
+                  className="inline-flex items-center justify-center gap-1 h-9 px-2.5 xl:px-3 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/25 text-emerald-200 text-[11px] font-semibold transition cursor-pointer shrink-0"
                 >
                   <Play size={11} fill="currentColor" />
-                  Now Playing
+                  <span className="hidden xl:inline">Now Playing</span>
                 </button>
               )}
 
@@ -1374,15 +1379,16 @@ export default function Messages() {
                 value={composerText}
                 onChange={handleComposerChange}
                 placeholder="Message…"
-                className="flex-1 min-w-0 rounded-full bg-[#222229] px-4 py-2.5 text-sm text-white placeholder:text-zinc-500 outline-none focus:ring-1 focus:ring-violet-400/60"
+                className="flex-1 min-w-0 rounded-full bg-[#222229] px-3.5 sm:px-4 py-2 sm:py-2.5 text-[13px] sm:text-sm text-white placeholder:text-zinc-500 outline-none focus:ring-1 focus:ring-violet-400/60"
               />
 
               <button
                 type="submit"
                 disabled={!composerText.trim() || sending}
-                className="w-10 h-10 rounded-full bg-gradient-to-br from-violet-500 to-fuchsia-500 text-white flex items-center justify-center shrink-0 hover:scale-105 active:scale-95 transition cursor-pointer disabled:opacity-40"
+                aria-label="Send message"
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-br from-violet-500 to-fuchsia-500 text-white flex items-center justify-center shrink-0 hover:scale-105 active:scale-95 transition cursor-pointer disabled:opacity-40"
               >
-                <Send size={16} />
+                <Send size={15} />
               </button>
             </form>
           </>

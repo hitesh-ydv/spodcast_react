@@ -43,12 +43,23 @@ export default function MainContent() {
     return () => el.removeEventListener("scroll", handleScroll);
   }, [pathname]);
 
+  const isFullHeightRoute = pathname.startsWith("/messages");
+
   return (
     <div
       ref={scrollRef}
-      className="studio-panel flex-1 min-w-0 h-full overflow-y-auto overflow-x-hidden studio-scroll"
+      className={`studio-panel flex-1 min-w-0 h-full overflow-x-hidden ${
+        isFullHeightRoute
+          ? "overflow-hidden flex flex-col"
+          : "overflow-y-auto studio-scroll"
+      }`}
     >
-      <div key={pathname} className="page-enter min-h-full">
+      <div
+        key={pathname}
+        className={`page-enter ${
+          isFullHeightRoute ? "h-full flex-1 min-h-0 flex flex-col" : "min-h-full"
+        }`}
+      >
         <Suspense fallback={<StudioLoader label="Loading" />}>
           <Routes>
             <Route
