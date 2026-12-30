@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono } from '@hono/zod-openapi'
-import { SongModel } from '#modules/songs/models'
+import { LyricsModel, SongModel } from '#modules/songs/models'
 import { SongService } from '#modules/songs/services'
 import { z } from 'zod'
 import type { Routes } from '#common/types'
@@ -89,7 +89,7 @@ export class SongController implements Routes {
         path: '/songs/{id}',
         tags: ['Songs'],
         summary: 'Retrieve song by ID',
-        description: 'Retrieve a song by its ID. Optionally, include lyrics in the response.',
+        description: 'Retrieve a song by its ID.',
         operationId: 'getSongById',
         request: {
           params: z.object({
@@ -129,6 +129,54 @@ export class SongController implements Routes {
         const response = await this.songService.getSongByIds({ songIds: songId })
 
         return ctx.json({ success: true, data: response })
+      }
+    )
+
+    this.controller.openapi(
+      createRoute({
+        method: 'get',
+        path: '/songs/{id}/lyrics',
+        tags: ['Songs'],
+        summary: 'Retrieve lyrics for a song',
+        description: 'Retrieve lyrics for a song by its ID.',
+        operationId: 'getSongLyrics',
+        request: {
+          params: z.object({
+            id: z.string().openapi({
+              title: 'Song ID',
+              description: 'ID of the song to retrieve lyrics for',
+              type: 'string',
+              example: 'aRZbUYD7'
+            })
+          })
+        },
+        responses: {
+          200: {
+            description: 'Successful response with song lyrics',
+            content: {
+              'application/json': {
+                schema: z.object({
+                  success: z.boolean().openapi({
+                    description: 'Indicates whether the request was successful',
+                    type: 'boolean',
+                    example: true
+                  }),
+                  data: LyricsModel.openapi({
+                    description: 'Song lyrics details'
+                  })
+                })
+              }
+            }
+          },
+          404: { description: 'Lyrics not found for the given song ID' }
+        }
+      }),
+      async (ctx) => {
+        const songId = ctx.req.param('id')
+
+        const lyrics = await this.songService.getSongLyrics(songId)
+
+        return ctx.json({ success: true, data: lyrics })
       }
     )
 

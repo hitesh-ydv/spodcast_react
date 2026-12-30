@@ -1,5 +1,5 @@
 import { SongController } from '#modules/index'
-import { SongModel } from '#modules/songs/models'
+import { LyricsModel, SongModel } from '#modules/songs/models'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { z } from 'zod'
 
@@ -25,6 +25,15 @@ describe('SongController', () => {
 
     const { data } = (await response.json()) as { data: z.infer<typeof SongModel>[] }
     expect(() => SongModel.parse(data[0])).not.toThrow()
+  })
+
+  it('retrieve song lyrics by ID', async () => {
+    const response = await searchController.controller.request('/songs/aRZbUYD7/lyrics')
+
+    const { success, data } = (await response.json()) as { success: boolean; data: z.infer<typeof LyricsModel> }
+    expect(response.status).toBe(200)
+    expect(success).toBe(true)
+    expect(() => LyricsModel.parse(data)).not.toThrow()
   })
 
   // it('retrieve song suggestions', async () => {
