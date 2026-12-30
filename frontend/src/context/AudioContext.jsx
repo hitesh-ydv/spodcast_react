@@ -29,6 +29,45 @@ import { notify } from "@/utils/toast";
 const API_URL = import.meta.env.VITE_API_URL;
 const API_URL2 = import.meta.env.VITE_API_URL2;
 const SLEEP_FADE_SEC = 5;
+const LAST_QUEUE_STORAGE_KEY = "spodcast_last_queue";
+const MAX_PERSISTED_QUEUE = 30;
+
+function readSavedQueue(expectedSongId) {
+  try {
+    const raw = localStorage.getItem(LAST_QUEUE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed?.songs) || parsed.songs.length < 2) return [];
+    const idStr = String(expectedSongId || "");
+    const containsSong = parsed.songs.some((s) => getSongId(s) === idStr);
+    return containsSong ? parsed.songs : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveQueueSnapshot(songs, currentSongId) {
+  if (!Array.isArray(songs) || songs.length === 0) return;
+  try {
+    const trimmed = songs.slice(0, MAX_PERSISTED_QUEUE).map((s) => ({
+      id: getSongId(s),
+      name: s.name || s.title || "",
+      title: s.title || s.name || "",
+      image: s.image,
+      artists: s.artists,
+      primaryArtists: s.primaryArtists,
+      duration: s.duration,
+      album: s.album,
+      downloadUrl: s.downloadUrl,
+    }));
+    localStorage.setItem(
+      LAST_QUEUE_STORAGE_KEY,
+      JSON.stringify({ currentSongId: String(currentSongId || ""), songs: trimmed })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 const AudioContext = createContext();
 
@@ -1071,7 +1110,13 @@ export const AudioProvider = ({ children }) => {
     return started;
   }, [pickNextTrack, ensureEngineReady, getDeckEl, prefetchNextSong, triggerCrossfade]);
 
-  // Restore last played song once on mount
+  // Persist active queue so reopening the site restores the exact queue
+  useEffect(() => {
+    if (!playlistSongs.length) return;
+    saveQueueSnapshot(playlistSongs, currentSong?.id);
+  }, [playlistSongs, currentSong?.id]);
+
+  // Restore last played song + queue once on mount
   useEffect(() => {
     const userToken = localStorage.getItem("token");
     if (!userToken) return;
@@ -1081,17 +1126,44 @@ export const AudioProvider = ({ children }) => {
     })
       .then((res) => res.json())
       .then((data) => {
-        if (data?.success && data.data?.song_id) {
-          playSong(data.data.song_id, [], false);
+        const lastSongId = data?.data?.song_id ? String(data.data.song_id) : "";
+        if (!data?.success || !lastSongId) return;
+
+        const savedQueue = readSavedQueue(lastSongId);
+        if (savedQueue.length > 1) {
+          playSong(lastSongId, savedQueue, false);
+          return;
         }
+
+        // No saved queue yet (new device / first load): restore song + fetch suggestions
+        playSong(lastSongId, [], false);
+        fetch(`${API_URL}/api/songs/${lastSongId}/suggestions?limit=15`)
+          .then((r) => r.json())
+          .then((sData) => {
+            const suggestions = Array.isArray(sData?.data) ? sData.data : [];
+            if (!suggestions.length) return;
+            setPlaylistSongs((prev) => {
+              // Don't overwrite if user already built a queue or switched songs
+              if (prev.length > 1) return prev;
+              const current = stateRef.current.currentSong;
+              if (current && getSongId(current) !== lastSongId) return prev;
+              const head = current ? [current] : prev;
+              const existingIds = new Set(head.map((s) => getSongId(s)));
+              const unique = suggestions.filter(
+                (s) => getSongId(s) && !existingIds.has(getSongId(s))
+              );
+              return [...head, ...unique];
+            });
+          })
+          .catch(() => {});
       })
       .catch(() => {});
   }, []);
 
-  // Optional Canvas loop lookup
+  // Optional Canvas loop lookup (skip when Right Sidebar is hidden to avoid wasted calls)
   useEffect(() => {
     setCanvasUrl("");
-    if (!settings.showCanvas) return;
+    if (!settings.showCanvas || (!rightPanelOpen && !rightDrawerOpen)) return;
     const primaryArtist = currentSong?.artists?.primary?.[0]?.name;
     if (!currentSong?.name || !primaryArtist) return;
 
@@ -1136,7 +1208,7 @@ export const AudioProvider = ({ children }) => {
 
     fetchCanvas();
     return () => controller.abort();
-  }, [currentSong?.id, settings.showCanvas]);
+  }, [currentSong?.id, settings.showCanvas, rightPanelOpen, rightDrawerOpen]);
 
   // Update browser tab title
   useEffect(() => {

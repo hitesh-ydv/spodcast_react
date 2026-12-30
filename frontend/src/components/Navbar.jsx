@@ -1,10 +1,12 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
+import { AnimatePresence, motion } from "framer-motion";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import {
   Home,
   Search,
   X,
+  Clock,
   Bell,
   Users,
   Radio,
@@ -37,6 +39,7 @@ export default function Navbar() {
   const navigate = useNavigate();
   const location = useLocation();
   const inputRef = useRef(null);
+  const searchWrapRef = useRef(null);
 
   const { query, setQuery } = useSearch();
   const { clearLibraryData } = useLibrary();
@@ -44,14 +47,22 @@ export default function Navbar() {
   const { clearRecentPlayed } = useRecent();
   const { clearQuickPicksData } = useQuickPicks();
   const { room, unreadChatCount } = useRoom();
-  const { clearUserData } = useSettings();
+  const {
+    clearUserData,
+    recentSearches,
+    removeRecentSearch,
+    clearRecentSearches,
+  } = useSettings();
   const { data: user } = useCurrentUser();
   const { canInstall, isIOS, promptInstall } = usePWAInstall();
 
   const [isRoomModalOpen, setIsRoomModalOpen] = useState(false);
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
   const isHomePage = location.pathname === "/";
   const isSearchPage = location.pathname === "/search";
   const isBrowseActive = isSearchPage && !query.trim();
+  const showRecentDropdown =
+    isSearchFocused && !query.trim() && recentSearches.length > 0;
 
   // Global Cmd/Ctrl + K shortcut to jump to search
   useEffect(() => {
@@ -60,11 +71,33 @@ export default function Navbar() {
         e.preventDefault();
         if (location.pathname !== "/search") navigate("/search");
         requestAnimationFrame(() => inputRef.current?.focus());
+      } else if (e.key === "Escape" && isSearchFocused) {
+        setIsSearchFocused(false);
+        inputRef.current?.blur();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [location.pathname, navigate]);
+  }, [location.pathname, navigate, isSearchFocused]);
+
+  // Close recent searches dropdown on outside click
+  useEffect(() => {
+    if (!showRecentDropdown) return;
+    const onPointerDown = (e) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target)) {
+        setIsSearchFocused(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [showRecentDropdown]);
+
+  const handleSelectRecent = (term) => {
+    setQuery(term);
+    setIsSearchFocused(false);
+    inputRef.current?.blur();
+    if (!isSearchPage) navigate("/search");
+  };
 
   const handleGoHome = () => navigate("/");
 
@@ -151,68 +184,132 @@ export default function Navbar() {
           </button>
         </Tooltip>
 
-        <div
-          onClick={(e) => {
-            if (e.target.closest("button")) return;
-            if (!isSearchPage) navigate("/search");
-            inputRef.current?.focus();
-          }}
-          className="flex-1 min-w-0 h-9 sm:h-11 flex items-center gap-2 pl-3 sm:pl-3.5 pr-2 sm:pr-2.5 rounded-full bg-[#1f1f1f] hover:bg-[#2a2a2a] focus-within:bg-[#242424] focus-within:ring-2 focus-within:ring-white/85 transition-all duration-150 cursor-text"
-        >
-          <Search size={17} className="sm:w-[18px] sm:h-[18px] text-[#b3b3b3] shrink-0" />
-
-          <input
-            ref={inputRef}
-            type="text"
-            value={query}
-            onChange={handleInputChange}
-            onFocus={() => {
+        <div ref={searchWrapRef} className="relative flex-1 min-w-0">
+          <div
+            onClick={(e) => {
+              if (e.target.closest("button")) return;
               if (!isSearchPage) navigate("/search");
+              inputRef.current?.focus();
             }}
-            placeholder="What do you want to play?"
-            aria-label="Search music"
-            className="flex-1 min-w-0 h-full bg-transparent text-[13px] sm:text-[13.5px] font-medium text-white placeholder:text-[#b3b3b3] outline-none cursor-text"
-          />
+            className="w-full h-9 sm:h-11 flex items-center gap-2 pl-3 sm:pl-3.5 pr-2 sm:pr-2.5 rounded-full bg-[#1f1f1f] hover:bg-[#2a2a2a] focus-within:bg-[#242424] focus-within:ring-2 focus-within:ring-white/85 transition-all duration-150 cursor-text"
+          >
+            <Search size={17} className="sm:w-[18px] sm:h-[18px] text-[#b3b3b3] shrink-0" />
 
-          {query ? (
-            <button
-              type="button"
-              aria-label="Clear search"
-              onClick={(e) => {
-                e.stopPropagation();
-                setQuery("");
-                inputRef.current?.focus();
+            <input
+              ref={inputRef}
+              type="text"
+              value={query}
+              onChange={handleInputChange}
+              onFocus={() => {
+                setIsSearchFocused(true);
+                if (!isSearchPage) navigate("/search");
               }}
-              className="p-1.5 rounded-full text-[#b3b3b3] hover:text-white hover:bg-white/10 transition cursor-pointer"
-            >
-              <X size={16} />
-            </button>
-          ) : (
-            <kbd className="hidden xl:inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold text-[#9a9a9a] bg-white/[0.06] border border-white/[0.08] rounded shrink-0 pointer-events-none">
-              Ctrl K
-            </kbd>
-          )}
+              onBlur={() => setIsSearchFocused(false)}
+              placeholder="What do you want to play?"
+              aria-label="Search music"
+              className="flex-1 min-w-0 h-full bg-transparent text-[13px] sm:text-[13.5px] font-medium text-white placeholder:text-[#b3b3b3] outline-none cursor-text"
+            />
 
-          {/* Spotify divider + Browse button inside search pill */}
-          <div className="hidden sm:flex items-center gap-2 pl-2 border-l border-white/15 shrink-0">
-            <Tooltip content="Browse" placement="bottom">
+            {query ? (
               <button
                 type="button"
+                aria-label="Clear search"
                 onClick={(e) => {
                   e.stopPropagation();
-                  handleBrowse();
+                  setQuery("");
+                  inputRef.current?.focus();
                 }}
-                aria-label="Browse categories"
-                className={`p-1 rounded-full transition cursor-pointer hover:scale-105 ${
-                  isBrowseActive
-                    ? "text-violet-400"
-                    : "text-[#b3b3b3] hover:text-white"
-                }`}
+                className="p-1.5 rounded-full text-[#b3b3b3] hover:text-white hover:bg-white/10 transition cursor-pointer"
               >
-                <Compass size={18} strokeWidth={isBrowseActive ? 2.4 : 1.9} />
+                <X size={16} />
               </button>
-            </Tooltip>
+            ) : (
+              <kbd className="hidden xl:inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold text-[#9a9a9a] bg-white/[0.06] border border-white/[0.08] rounded shrink-0 pointer-events-none">
+                Ctrl K
+              </kbd>
+            )}
+
+            {/* Spotify divider + Browse button inside search pill */}
+            <div className="hidden sm:flex items-center gap-2 pl-2 border-l border-white/15 shrink-0">
+              <Tooltip content="Browse" placement="bottom">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleBrowse();
+                  }}
+                  aria-label="Browse categories"
+                  className={`p-1 rounded-full transition cursor-pointer hover:scale-105 ${
+                    isBrowseActive
+                      ? "text-violet-400"
+                      : "text-[#b3b3b3] hover:text-white"
+                  }`}
+                >
+                  <Compass size={18} strokeWidth={isBrowseActive ? 2.4 : 1.9} />
+                </button>
+              </Tooltip>
+            </div>
           </div>
+
+          <AnimatePresence>
+            {showRecentDropdown && (
+              <motion.div
+                initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                onMouseDown={(e) => e.preventDefault()}
+                className="absolute left-0 right-0 top-[calc(100%+8px)] z-[90] rounded-2xl bg-[#242424]/98 backdrop-blur-xl border border-white/10 shadow-[0_18px_48px_rgba(0,0,0,0.72)] p-2 overflow-hidden"
+              >
+                <div className="flex items-center justify-between px-2.5 pt-1 pb-1.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#b3b3b3]">
+                    Recent searches
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => clearRecentSearches()}
+                    className="text-[11px] font-semibold text-[#b3b3b3] hover:text-white transition cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
+
+                <div className="space-y-0.5 overflow-hidden">
+                  {recentSearches.slice(0, 5).map((term) => (
+                    <div
+                      key={term}
+                      className="group flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-white/[0.08] transition"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSelectRecent(term)}
+                        className="flex-1 min-w-0 flex items-center gap-2.5 text-left cursor-pointer"
+                      >
+                        <Clock
+                          size={14}
+                          className="text-[#9a9a9a] group-hover:text-white transition shrink-0"
+                        />
+                        <span className="text-[13px] font-medium text-white/90 group-hover:text-white truncate">
+                          {term}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${term}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeRecentSearch(term);
+                        }}
+                        className="p-1 rounded-full text-[#9a9a9a] hover:text-white hover:bg-white/15 transition cursor-pointer shrink-0"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
 

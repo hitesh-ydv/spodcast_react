@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   Library,
@@ -13,12 +13,21 @@ import {
   Loader2,
   Plus,
   Pencil,
+  Heart,
+  Check,
 } from "lucide-react";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import { useLibrary } from "@/context/LibraryContext";
 import { useUserPlaylists } from "@/context/UserPlaylistsContext";
 import { useAudio } from "@/context/AudioContext";
 import { useCollectionPlayer } from "@/hooks/useCollectionPlayer";
+import { notify } from "@/utils/toast";
+import {
+  endSpodcastDrag,
+  getActiveDragItem,
+  readSpodcastDrop,
+  subscribeSpodcastDrag,
+} from "@/utils/dnd";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -47,6 +56,12 @@ export default function LeftSidebar() {
     library,
     loadingLibrary,
     removeFromLibrary,
+    toggleLike,
+    toggleLibrary,
+    isLiked,
+    isArtistSaved,
+    isAlbumSaved,
+    isPlaylistSaved,
   } = useLibrary();
   const {
     playlists: customPlaylists,
@@ -79,6 +94,154 @@ export default function LeftSidebar() {
   const [sort, setSort] = useState("recent");
   const [loadingCustomId, setLoadingCustomId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [dragItem, setDragItem] = useState(() => getActiveDragItem());
+  const [isOverLibrary, setIsOverLibrary] = useState(false);
+  const [isOverLiked, setIsOverLiked] = useState(false);
+  const [dropFlash, setDropFlash] = useState(null); // "library" | "liked" | null
+  const libraryDepthRef = useRef(0);
+  const likedDepthRef = useRef(0);
+
+  useEffect(() => {
+    const unsubscribe = subscribeSpodcastDrag((item) => {
+      setDragItem(item);
+      if (!item) {
+        libraryDepthRef.current = 0;
+        likedDepthRef.current = 0;
+        setIsOverLibrary(false);
+        setIsOverLiked(false);
+      }
+    });
+    return unsubscribe;
+  }, []);
+
+  const triggerDropFlash = (target) => {
+    setDropFlash(target);
+    window.setTimeout(() => {
+      setDropFlash((curr) => (curr === target ? null : curr));
+    }, 650);
+  };
+
+  const isLibraryCompatible =
+    dragItem && ["album", "playlist", "artist"].includes(dragItem.type);
+  const isSongDrag = dragItem?.type === "song";
+
+  const isDraggedLibrarySaved = dragItem
+    ? dragItem.type === "artist"
+      ? isArtistSaved(dragItem.id)
+      : dragItem.type === "album"
+      ? isAlbumSaved(dragItem.id)
+      : dragItem.type === "playlist"
+      ? isPlaylistSaved(dragItem.id)
+      : false
+    : false;
+  const isDraggedSongLiked = isSongDrag ? isLiked(dragItem.id) : false;
+
+  const handleLibraryDragEnter = (e) => {
+    if (!isLibraryCompatible) return;
+    e.preventDefault();
+    libraryDepthRef.current += 1;
+    setIsOverLibrary(true);
+  };
+
+  const handleLibraryDragOver = (e) => {
+    if (!isLibraryCompatible) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    if (!isOverLibrary) setIsOverLibrary(true);
+  };
+
+  const handleLibraryDragLeave = () => {
+    libraryDepthRef.current = Math.max(0, libraryDepthRef.current - 1);
+    if (libraryDepthRef.current === 0) setIsOverLibrary(false);
+  };
+
+  const handleLibraryDrop = (e) => {
+    const payload = readSpodcastDrop(e);
+    libraryDepthRef.current = 0;
+    setIsOverLibrary(false);
+    if (!payload || !["album", "playlist", "artist"].includes(payload.type)) {
+      return;
+    }
+    e.preventDefault();
+    endSpodcastDrag();
+
+    const alreadySaved =
+      payload.type === "artist"
+        ? isArtistSaved(payload.id)
+        : payload.type === "album"
+        ? isAlbumSaved(payload.id)
+        : isPlaylistSaved(payload.id);
+
+    if (alreadySaved) {
+      notify.info(`"${payload.title}" is already in Your Library`, {
+        id: "library-item",
+      });
+      return;
+    }
+
+    toggleLibrary(
+      {
+        id: payload.id,
+        itemId: payload.id,
+        itemType: payload.type,
+        type: payload.type,
+        name: payload.name || payload.title,
+        title: payload.title || payload.name,
+        image: payload.image,
+      },
+      payload.type
+    );
+    triggerDropFlash("library");
+  };
+
+  const handleLikedDragEnter = (e) => {
+    if (!isSongDrag) return;
+    e.preventDefault();
+    e.stopPropagation();
+    likedDepthRef.current += 1;
+    setIsOverLiked(true);
+  };
+
+  const handleLikedDragOver = (e) => {
+    if (!isSongDrag) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    if (!isOverLiked) setIsOverLiked(true);
+  };
+
+  const handleLikedDragLeave = (e) => {
+    e.stopPropagation();
+    likedDepthRef.current = Math.max(0, likedDepthRef.current - 1);
+    if (likedDepthRef.current === 0) setIsOverLiked(false);
+  };
+
+  const handleLikedDrop = (e) => {
+    const payload = readSpodcastDrop(e);
+    likedDepthRef.current = 0;
+    setIsOverLiked(false);
+    if (!payload || payload.type !== "song") return;
+    e.preventDefault();
+    e.stopPropagation();
+    endSpodcastDrag();
+
+    if (isLiked(payload.id)) {
+      notify.info(`"${payload.title}" is already in Liked Songs`, {
+        id: "liked-song",
+      });
+      return;
+    }
+
+    toggleLike({
+      id: payload.id,
+      songId: payload.id,
+      name: payload.name || payload.title,
+      title: payload.title || payload.name,
+      image: payload.image,
+      artists: payload.artists || payload.primaryArtists || "",
+    });
+    triggerDropFlash("liked");
+  };
 
   useEffect(() => {
     const handleResize = () => setIsCompactViewport(window.innerWidth < 1100);
@@ -153,12 +316,44 @@ export default function LeftSidebar() {
 
   return (
     <aside
-      className={`studio-panel flex flex-col h-full shrink-0 transition-[width] duration-250 ease-out overflow-hidden ${
+      onDragEnter={handleLibraryDragEnter}
+      onDragOver={handleLibraryDragOver}
+      onDragLeave={handleLibraryDragLeave}
+      onDrop={handleLibraryDrop}
+      className={`studio-panel relative flex flex-col h-full shrink-0 transition-[width,box-shadow,border-color,background-color] duration-250 ease-out overflow-hidden ${
         finalCollapsed
           ? "w-[72px] lg:w-[74px]"
           : "w-[260px] lg:w-[272px] xl:w-[310px] 2xl:w-[348px] min-[1920px]:w-[384px]"
+      } ${
+        isOverLibrary
+          ? "ring-2 ring-inset ring-violet-400/90 shadow-[0_0_36px_rgba(139,92,246,0.28)]"
+          : isLibraryCompatible
+          ? "ring-1 ring-inset ring-violet-400/45"
+          : dropFlash === "library"
+          ? "ring-2 ring-inset ring-emerald-400/70"
+          : ""
       }`}
     >
+      {/* Smooth Drop Overlay for Library (albums / playlists / artists) */}
+      {isLibraryCompatible && isOverLibrary && (
+        <div className="pointer-events-none absolute inset-2 z-30 rounded-xl bg-violet-600/18 backdrop-blur-[2px] border border-dashed border-violet-300/60 flex flex-col items-center justify-center p-4 text-center transition-all duration-200">
+          <div className="w-11 h-11 rounded-full bg-violet-500/30 border border-violet-300/50 flex items-center justify-center text-white mb-2.5 shadow-lg">
+            {isDraggedLibrarySaved ? <Check size={20} /> : <Plus size={22} />}
+          </div>
+          {!finalCollapsed && (
+            <>
+              <p className="text-sm font-bold text-white leading-tight">
+                {isDraggedLibrarySaved
+                  ? "Already in Your Library"
+                  : `Save ${dragItem.type} to Library`}
+              </p>
+              <p className="text-xs text-violet-200/85 mt-1 truncate max-w-[90%]">
+                {dragItem.title}
+              </p>
+            </>
+          )}
+        </div>
+      )}
       {/* Clean Spotify Header */}
       <div
         className={`flex items-center px-3.5 pt-3.5 pb-2 shrink-0 ${
@@ -326,7 +521,7 @@ export default function LeftSidebar() {
       )}
 
       {/* Scrollable Items */}
-      <div className="flex-1 overflow-y-auto studio-scroll px-2 pb-3 space-y-0.5">
+      <div className="flex-1 overflow-y-auto studio-scroll px-2 pt-2 pb-3 space-y-0.5">
         {/* Liked Songs Row */}
         {loadingLikes ? (
           <StudioLoader
@@ -337,12 +532,22 @@ export default function LeftSidebar() {
           <div
             role="button"
             tabIndex={0}
+            onDragEnter={handleLikedDragEnter}
+            onDragOver={handleLikedDragOver}
+            onDragLeave={handleLikedDragLeave}
+            onDrop={handleLikedDrop}
             onClick={() => navigate("/liked")}
             onKeyDown={(e) => e.key === "Enter" && navigate("/liked")}
             className={`group w-full flex items-center ${
               finalCollapsed ? "justify-center" : "gap-3"
-            } p-2 rounded-md transition-colors cursor-pointer text-left ${
-              location.pathname === "/liked"
+            } p-2 rounded-md transition-all duration-200 cursor-pointer text-left ${
+              isOverLiked
+                ? "bg-gradient-to-r from-violet-500/30 to-fuchsia-500/20 ring-2 ring-inset ring-violet-300/90 scale-[1.01] shadow-[0_6px_22px_rgba(139,92,246,0.3)]"
+                : isSongDrag
+                ? "bg-violet-500/12 ring-1 ring-inset ring-dashed ring-violet-400/60"
+                : dropFlash === "liked"
+                ? "bg-emerald-500/15 ring-1 ring-inset ring-emerald-400/60"
+                : location.pathname === "/liked"
                 ? "bg-white/[0.1]"
                 : "hover:bg-white/[0.06]"
             }`}
@@ -377,15 +582,33 @@ export default function LeftSidebar() {
             {!finalCollapsed && (
               <div className="min-w-0 flex-1">
                 <p
-                  className={`text-[15px] font-medium leading-[1.25] truncate ${
-                    isCurrentInLiked ? "text-violet-300" : "text-white"
+                  className={`text-[15px] font-medium leading-[1.25] truncate flex items-center gap-1.5 ${
+                    isOverLiked
+                      ? "text-white font-semibold"
+                      : isCurrentInLiked
+                      ? "text-violet-300"
+                      : "text-white"
                   }`}
                 >
-                  Liked Songs
+                  {isOverLiked ? (
+                    <>
+                      <Heart
+                        size={13}
+                        className="text-fuchsia-300 shrink-0"
+                        fill={isDraggedSongLiked ? "none" : "currentColor"}
+                      />
+                      {isDraggedSongLiked ? "Already liked" : "Drop to like"}
+                    </>
+                  ) : (
+                    "Liked Songs"
+                  )}
                 </p>
                 <p className="text-[13px] text-[#b3b3b3] leading-[1.25] mt-0.5 truncate tabular-nums">
-                  Playlist • {likedSongs.length}{" "}
-                  {likedSongs.length === 1 ? "song" : "songs"}
+                  {isOverLiked
+                    ? dragItem?.title || "Release to save song"
+                    : `Playlist • ${likedSongs.length} ${
+                        likedSongs.length === 1 ? "song" : "songs"
+                      }`}
                 </p>
               </div>
             )}

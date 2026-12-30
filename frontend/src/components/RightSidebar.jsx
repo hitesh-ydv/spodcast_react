@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, Reorder, useDragControls } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
 import {
   CirclePlus,
@@ -18,11 +18,14 @@ import {
   PinOff,
   ArrowLeft,
   FolderPlus,
+  Maximize2,
+  GripVertical,
 } from "lucide-react";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import { useAudio } from "@/context/AudioContext";
 import { useLyricsSync } from "@/hooks/useLyricsSync";
 import { fetchSongLyrics, parseLrc, splitPlainLyrics } from "@/utils/lyrics";
+import SyncedLyricsModal from "./SyncedLyricsModal";
 import { useLibrary } from "@/context/LibraryContext";
 import { useQuickPicks } from "@/context/QuickPicksContext";
 import { useSettings } from "@/context/SettingsContext";
@@ -54,18 +57,96 @@ function getLyricsCardColor(rgb) {
   return `rgb(${dr}, ${dg}, ${db})`;
 }
 
+function QueueReorderRow({ song, onPlay, onRemove }) {
+  const dragControls = useDragControls();
+  const sid = getSongId(song);
+
+  return (
+    <Reorder.Item
+      value={song}
+      id={sid}
+      dragListener={false}
+      dragControls={dragControls}
+      whileDrag={{
+        scale: 1.025,
+        zIndex: 30,
+        backgroundColor: "rgba(38, 38, 44, 0.96)",
+        boxShadow: "0 14px 36px rgba(0,0,0,0.65), 0 0 0 1px rgba(167,139,250,0.45)",
+      }}
+      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+      onClick={onPlay}
+      className="relative group flex items-center gap-2 p-2 rounded-md hover:bg-white/[0.08] cursor-pointer select-none transition-colors"
+    >
+      <button
+        type="button"
+        aria-label="Drag to reorder"
+        title="Drag to reorder"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          dragControls.start(e);
+        }}
+        onClick={(e) => e.stopPropagation()}
+        className="p-0.5 -ml-0.5 text-[#6a6a6a] hover:text-white opacity-45 sm:opacity-0 sm:group-hover:opacity-100 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-opacity"
+      >
+        <GripVertical size={15} />
+      </button>
+
+      <div className="relative w-11 h-11 rounded-[4px] overflow-hidden shrink-0">
+        <SmartImage
+          src={getImageUrl(song.image, 1)}
+          alt={getSongTitle(song)}
+          className="w-full h-full object-cover pointer-events-none"
+        />
+        <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+          <Play
+            size={15}
+            fill="white"
+            className="text-white translate-x-[1px]"
+          />
+        </div>
+      </div>
+
+      <div className="flex-1 min-w-0">
+        <p className="text-[15px] font-medium leading-[1.25] text-white truncate">
+          {getSongTitle(song)}
+        </p>
+        <p className="text-[13px] text-[#b3b3b3] leading-[1.25] truncate mt-0.5">
+          {getArtistList(song)
+            .map((a) => a.name)
+            .join(", ") || "Unknown Artist"}
+        </p>
+      </div>
+
+      <button
+        type="button"
+        aria-label="Remove from queue"
+        onClick={(e) => {
+          e.stopPropagation();
+          onRemove();
+        }}
+        className="p-1.5 rounded-full text-[#b3b3b3] hover:text-red-400 opacity-0 group-hover:opacity-100 transition cursor-pointer shrink-0"
+      >
+        <Trash2 size={14} />
+      </button>
+    </Reorder.Item>
+  );
+}
+
 export default function RightSidebar({ isDrawer = false, onClose } = {}) {
   const {
     currentSong,
     isPlaying,
     canvasUrl,
     playlistSongs,
+    setPlaylistSongs,
     playSong,
     togglePlayPause,
     removeFromQueue,
     clearQueue,
     rightPanelTab,
     setRightPanelTab,
+    rightPanelOpen,
+    rightDrawerOpen,
     setRightPanelOpen,
   } = useAudio();
   const { toggleLike, isLiked, toggleArtist, isArtistSaved } = useLibrary();
@@ -78,6 +159,7 @@ export default function RightSidebar({ isDrawer = false, onClose } = {}) {
   const scrollRef = useRef(null);
   const [scrolled, setScrolled] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
+  const [lyricsModalOpen, setLyricsModalOpen] = useState(false);
   const [dominantRgb, setDominantRgb] = useState(DEFAULT_THEME.rgb);
   const [ambientLayer, setAmbientLayer] = useState({
     previous: DEFAULT_TOP_BG,
@@ -101,8 +183,12 @@ export default function RightSidebar({ isDrawer = false, onClose } = {}) {
   const lyricsQuery = useQuery({
     queryKey: ["lyrics", songId],
     queryFn: ({ signal }) => fetchSongLyrics(songId, currentSong, signal),
-    enabled: Boolean(songId && rightPanelTab === "now-playing"),
-    staleTime: 1000 * 60 * 30,
+    enabled: Boolean(
+      songId &&
+        rightPanelTab === "now-playing" &&
+        (isDrawer || rightPanelOpen || rightDrawerOpen)
+    ),
+    staleTime: Infinity,
     retry: 0,
   });
 
@@ -118,13 +204,22 @@ export default function RightSidebar({ isDrawer = false, onClose } = {}) {
 
   const previewItems = useMemo(() => {
     if (hasSynced) {
-      const start = Math.max(0, Math.min(activeIndex, syncedLines.length - 3));
+      if (activeIndex < 0) {
+        return syncedLines.slice(0, 3).map((line, idx) => ({
+          key: `${line.time}-${idx}`,
+          text: line.text,
+          isActive: false,
+          isPast: false,
+        }));
+      }
+      // Show previous line softly above, active line bright, next line below (Spotify rhythm)
+      const start = Math.max(0, Math.min(activeIndex - 1, syncedLines.length - 3));
       const slice = syncedLines.slice(start, start + 3);
       return slice.map((line, idx) => ({
         key: `${line.time}-${start + idx}`,
         text: line.text,
         isActive: start + idx === activeIndex,
-        isPast: activeIndex >= 0 && start + idx < activeIndex,
+        isPast: start + idx < activeIndex,
       }));
     }
 
@@ -291,54 +386,73 @@ export default function RightSidebar({ isDrawer = false, onClose } = {}) {
       <div
         role="button"
         tabIndex={0}
-        onClick={() => navigate(`/song/${currentSong.id}`)}
+        onClick={() => setLyricsModalOpen(true)}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            navigate(`/song/${currentSong.id}`);
+            setLyricsModalOpen(true);
           }
         }}
         style={{ backgroundColor: lyricsCardBg }}
-        className="group relative rounded-[10px] p-4 pb-5 overflow-hidden cursor-pointer transition-[filter] duration-200 hover:brightness-110 shadow-[0_8px_24px_rgba(0,0,0,0.35)]"
+        className="group relative rounded-[12px] p-4 pb-6 overflow-hidden cursor-pointer transition-all duration-300 hover:brightness-110 shadow-[0_10px_28px_rgba(0,0,0,0.38)]"
       >
         <div className="flex items-center justify-between mb-3.5">
           <span className="text-[15px] font-bold text-white tracking-tight">
-            Lyrics preview
+            Lyrics
           </span>
-          {hasSynced && (
-            <span className="px-2 py-0.5 rounded-full bg-black/25 text-[10px] font-semibold text-white/90 uppercase tracking-wider">
-              Synced
+          <div className="flex items-center gap-1.5">
+            {hasSynced && (
+              <span className="px-2 py-0.5 rounded-full bg-black/25 text-[10px] font-semibold text-white/90 uppercase tracking-wider">
+                Synced
+              </span>
+            )}
+            <span className="w-6 h-6 rounded-full bg-black/25 flex items-center justify-center text-white/80 opacity-80 group-hover:opacity-100 group-hover:scale-105 transition">
+              <Maximize2 size={11} />
             </span>
-          )}
+          </div>
         </div>
 
-        <div className="space-y-1.5">
-          {previewItems.map((item, i) => (
-            <p
-              key={item.key}
-              className={`text-[19px] font-extrabold leading-[1.28] tracking-tight line-clamp-2 transition-colors duration-200 ${
-                hasSynced
-                  ? item.isActive
-                    ? "text-white"
-                    : item.isPast
-                    ? "text-white/50"
-                    : "text-white/70"
-                  : i === 0
-                  ? "text-white"
-                  : i === 1
-                  ? "text-white/95"
-                  : "text-white/45"
-              }`}
-            >
-              {item.text}
-            </p>
-          ))}
+        <div className="relative min-h-[122px] space-y-2">
+          <AnimatePresence mode="popLayout" initial={false}>
+            {previewItems.map((item, i) => (
+              <motion.p
+                key={item.key}
+                layout="position"
+                initial={{ opacity: 0, y: 18, filter: "blur(3px)" }}
+                animate={{
+                  opacity: hasSynced
+                    ? item.isActive
+                      ? 1
+                      : item.isPast
+                      ? 0.42
+                      : 0.65
+                    : i === 0
+                    ? 1
+                    : i === 1
+                    ? 0.9
+                    : 0.45,
+                  y: 0,
+                  scale: 1,
+                  filter: hasSynced && !item.isActive ? "blur(0.4px)" : "blur(0px)",
+                }}
+                exit={{ opacity: 0, y: -16, filter: "blur(3px)" }}
+                transition={{ duration: 0.46, ease: [0.22, 1, 0.36, 1] }}
+                className={`text-[19px] leading-[1.3] tracking-tight line-clamp-2 ${
+                  hasSynced && item.isActive
+                    ? "font-black text-white drop-shadow-[0_2px_14px_rgba(255,255,255,0.22)]"
+                    : "font-extrabold text-white"
+                }`}
+              >
+                {item.text}
+              </motion.p>
+            ))}
+          </AnimatePresence>
         </div>
 
         {/* Soft bottom fade to echo Spotify's peeking lyrics preview */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-8"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-9"
           style={{
             background: `linear-gradient(180deg, transparent 0%, ${lyricsCardBg} 100%)`,
           }}
@@ -887,60 +1001,45 @@ export default function RightSidebar({ isDrawer = false, onClose } = {}) {
                 </p>
               </div>
             ) : (
-              <div className="space-y-0.5">
-                {upcomingSongs.map((song, idx) => {
+              <Reorder.Group
+                axis="y"
+                values={upcomingSongs}
+                onReorder={(newUpcoming) => {
+                  const prefix =
+                    currentIdx >= 0
+                      ? playlistSongs.slice(0, currentIdx + 1)
+                      : currentSong
+                      ? [currentSong]
+                      : [];
+                  setPlaylistSongs([...prefix, ...newUpcoming]);
+                }}
+                className="space-y-0.5"
+              >
+                {upcomingSongs.map((song) => {
                   const sid = getSongId(song);
                   return (
-                    <div
-                      key={`${sid}-${idx}`}
-                      onClick={() => playSong(sid, playlistSongs, true)}
-                      className="group flex items-center gap-3 p-2 rounded-md hover:bg-white/[0.08] cursor-pointer transition"
-                    >
-                      <div className="relative w-11 h-11 rounded-[4px] overflow-hidden shrink-0">
-                        <SmartImage
-                          src={getImageUrl(song.image, 1)}
-                          alt={getSongTitle(song)}
-                          className="w-full h-full object-cover"
-                        />
-                        <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                          <Play
-                            size={15}
-                            fill="white"
-                            className="text-white translate-x-[1px]"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="flex-1 min-w-0">
-                        <p className="text-[15px] font-medium leading-[1.25] text-white truncate">
-                          {getSongTitle(song)}
-                        </p>
-                        <p className="text-[13px] text-[#b3b3b3] leading-[1.25] truncate mt-0.5">
-                          {getArtistList(song)
-                            .map((a) => a.name)
-                            .join(", ") || "Unknown Artist"}
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        aria-label="Remove from queue"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          removeFromQueue(sid);
-                        }}
-                        className="p-1.5 rounded-full text-[#b3b3b3] hover:text-red-400 opacity-0 group-hover:opacity-100 transition cursor-pointer"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
+                    <QueueReorderRow
+                      key={sid}
+                      song={song}
+                      onPlay={() => playSong(sid, playlistSongs, true)}
+                      onRemove={() => removeFromQueue(sid)}
+                    />
                   );
                 })}
-              </div>
+              </Reorder.Group>
             )}
           </section>
         </div>
       )}
+
+      <SyncedLyricsModal
+        isOpen={lyricsModalOpen}
+        onClose={() => setLyricsModalOpen(false)}
+        song={currentSong}
+        songId={songId}
+        lyricsData={lyricsQuery.data}
+        dominantRgb={dominantRgb}
+      />
     </aside>
   );
 }

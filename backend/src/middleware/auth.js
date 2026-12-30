@@ -98,6 +98,7 @@ export const authMiddleware = async (c, next) => {
       id: user.id,
       publicId: user.public_id,
       email: user.email,
+      name: user.name || "",
       role: user.role || "user",
     });
 

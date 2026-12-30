@@ -9,7 +9,7 @@ import {
 
 const DEFAULT_MODEL = "gemini-3.1-flash-lite";
 const FALLBACK_MODEL = "gemini-flash-lite-latest";
-const MAX_HISTORY_ITEMS = 6;
+const MAX_HISTORY_ITEMS = 14;
 const MAX_MESSAGE_CHARS = 600;
 const PER_MINUTE_LIMIT = 12;
 const PER_DAY_LIMIT = 60;
@@ -136,6 +136,66 @@ function checkRateLimit(userId) {
   return { allowed: true };
 }
 
+const BOT_TOOLS = [
+  {
+    functionDeclarations: [
+      {
+        name: "play_music",
+        description:
+          "Search and play music. Use only when the user clearly wants to hear something now.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            query: { type: "STRING", description: "Song search words, e.g. 'hindi rain songs'" },
+          },
+          required: ["query"],
+        },
+      },
+      {
+        name: "control_player",
+        description: "Control the current player when the user asks.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            command: { type: "STRING", enum: ["PAUSE", "RESUME", "NEXT", "PREV", "LIKE_CURRENT"] },
+          },
+          required: ["command"],
+        },
+      },
+    ],
+  },
+];
+
+function toActions(parts) {
+  const out = [];
+  for (const part of parts) {
+    const call = part?.functionCall;
+    if (call?.name === "play_music") {
+      const query = cleanString(call.args?.query, 80);
+      if (query) out.push({ type: "MOOD_QUEUE", query, moodLabel: query, label: query });
+    } else if (call?.name === "control_player") {
+      const type = call.args?.command;
+      if (["PAUSE", "RESUME", "NEXT", "PREV", "LIKE_CURRENT"].includes(type)) out.push({ type });
+    }
+  }
+  return out.slice(0, 2);
+}
+
+// User's listening taste from D1; chat still works if this fails
+async function getTaste(db, userId) {
+  try {
+    const top = await db
+      .prepare(
+        "SELECT title FROM user_activity WHERE user_id = ? AND title != '' ORDER BY play_count DESC, last_played_at DESC LIMIT 5"
+      )
+      .bind(userId)
+      .all();
+    return (top?.results || []).map((r) => cleanString(r.title, 60)).filter(Boolean).join(", ");
+  } catch {
+    return "";
+  }
+}
+
 function buildSystemPrompt(context = {}, actions = []) {
   const parts = [];
   if (context.firstName) parts.push(`User name: ${cleanString(context.firstName, 40)}`);
@@ -154,10 +214,12 @@ function buildSystemPrompt(context = {}, actions = []) {
     parts.push(`Liked songs count: ${Number(context.likedCount)}`);
   }
 
+  if (context.taste) parts.push(`User often plays: ${context.taste}`);
+
   const actionSummary = actions.map((a) => a.label).filter(Boolean).join(", ");
   const actionRule = actionSummary
     ? `AUTOMATION ALREADY TRIGGERED FOR THIS TURN: ${actionSummary}. Warmly acknowledge these actions as already turned on/queued in Spodcast — do NOT claim you couldn't perform them. Keep reply brief (1-3 sentences).`
-    : "Honesty rule: NEVER claim you already changed playback, volume, timer, or played a song yourself — if the user wants an action, tell them to type a short command like 'sad songs lagao', 'slowed reverb on', '30m sleep timer', 'bass boost', or 'crossfade 6s'.";
+    : "To play music or control the player, call the matching tool and add a short friendly line. Never claim you did something without calling a tool. For other settings, suggest short commands like 'slowed reverb on' or '30m sleep timer'.";
 
   return [
     "You are SpodBot, the warm, witty, concise music assistant built inside Spodcast (a Spotify-inspired music streaming web app).",
@@ -208,7 +270,7 @@ function buildGeminiContents(history, message) {
   return contents;
 }
 
-async function callGemini({ apiKey, model, systemPrompt, contents }) {
+async function callGemini({ apiKey, model, systemPrompt, contents, tools }) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     model
   )}:generateContent`;
@@ -222,9 +284,10 @@ async function callGemini({ apiKey, model, systemPrompt, contents }) {
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: systemPrompt }] },
       contents,
+      ...(tools ? { tools } : {}),
       generationConfig: {
         temperature: 0.75,
-        maxOutputTokens: 280,
+        maxOutputTokens: 500,
       },
     }),
     signal: AbortSignal.timeout(12000),
@@ -361,21 +424,24 @@ export const sendChatMessage = async (c) => {
   }
 
   const primaryModel = String(c.env?.GEMINI_MODEL || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+  const taste = await getTaste(c.env.music_db, user?.id);
+  const tools = actions.length === 0 ? BOT_TOOLS : undefined;
   const systemPrompt = buildSystemPrompt(
     {
       ...ctx,
       firstName,
+      taste,
     },
     actions
   );
   const contents = buildGeminiContents(data.history, message);
 
   try {
-    let res = await callGemini({ apiKey, model: primaryModel, systemPrompt, contents });
+    let res = await callGemini({ apiKey, model: primaryModel, systemPrompt, contents, tools });
 
     // If configured model name isn't available on this key, retry once with fallback model
     if (res.status === 404 && primaryModel !== FALLBACK_MODEL) {
-      res = await callGemini({ apiKey, model: FALLBACK_MODEL, systemPrompt, contents });
+      res = await callGemini({ apiKey, model: FALLBACK_MODEL, systemPrompt, contents, tools });
     }
 
     if (res.status === 429) {
@@ -441,10 +507,13 @@ export const sendChatMessage = async (c) => {
 
     const payload = await res.json();
     const parts = payload?.candidates?.[0]?.content?.parts || [];
-    const reply = parts
+    const aiActions = tools ? toActions(parts) : [];
+    let reply = parts
       .map((p) => (typeof p?.text === "string" ? p.text : ""))
       .join("")
       .trim();
+
+    if (!reply && aiActions.length > 0) reply = "Ho gaya!";
 
     if (!reply) {
       if (mlReply) {
@@ -471,16 +540,17 @@ export const sendChatMessage = async (c) => {
       );
     }
 
-    rememberTurnState(userId, { actions, meta: mlMeta });
+    const finalActions = aiActions.length > 0 ? aiActions : actions;
+    rememberTurnState(userId, { actions: finalActions, meta: mlMeta });
     return c.json({
       success: true,
       reply,
-      actions,
+      actions: finalActions,
       intent: predicted.intent,
       confidence: predicted.confidence,
-      pendingAction: mlMeta.pendingAction,
+      pendingAction: aiActions.length > 0 ? null : mlMeta.pendingAction,
       lastTopic: mlMeta.topic,
-      chips: mlMeta.chips,
+      chips: aiActions.length > 0 ? [] : mlMeta.chips,
       source: actions.length > 0 ? "ml+gemini" : "gemini",
     });
   } catch (err) {

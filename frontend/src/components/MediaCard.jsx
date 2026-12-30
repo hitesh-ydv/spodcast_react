@@ -1,8 +1,11 @@
+import { useState } from "react";
 import { Play, Pause, Loader2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import SmartImage from "./SmartImage";
 import Equalizer from "./Equalizer";
+import defaultArtistImg from "@/assets/default-artist.jpg";
 import { getArtistList, getImageUrl } from "@/utils/media";
+import { endSpodcastDrag, startSpodcastDrag } from "@/utils/dnd";
 
 export default function MediaCard({
   id,
@@ -19,15 +22,33 @@ export default function MediaCard({
   onPlay,
 }) {
   const navigate = useNavigate();
+  const [isDragging, setIsDragging] = useState(false);
   const resolvedImage = getImageUrl(image, 2);
   const artists = item ? getArtistList(item) : [];
   const isActivePlaying = isCurrent && isPlaying;
   const canPlay = typeof onPlay === "function";
+  const canDrag = Boolean(
+    id && ["song", "album", "playlist", "artist"].includes(type)
+  );
 
   return (
     <div
       role="button"
       tabIndex={0}
+      draggable={canDrag}
+      onDragStart={(e) => {
+        if (!canDrag) return;
+        const payload = startSpodcastDrag(
+          e,
+          { ...(item || {}), id, type, title, name: title, image: image || resolvedImage },
+          type
+        );
+        if (payload) setIsDragging(true);
+      }}
+      onDragEnd={() => {
+        setIsDragging(false);
+        endSpodcastDrag();
+      }}
       onClick={() => navigate(`/${type}/${id}`)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -35,7 +56,9 @@ export default function MediaCard({
           navigate(`/${type}/${id}`);
         }
       }}
-      className={`media-card card-lift group flex-shrink-0 ${widthClass} rounded-md p-2 sm:p-2.5 2xl:p-3 bg-transparent hover:bg-[#1f1f1f] cursor-pointer`}
+      className={`media-card card-lift group flex-shrink-0 ${widthClass} rounded-md p-2 sm:p-2.5 2xl:p-3 bg-transparent hover:bg-[#1f1f1f] cursor-pointer transition-[opacity,transform,background-color] duration-200 ${
+        isDragging ? "opacity-55 scale-[0.97]" : ""
+      }`}
     >
       <div
         className={`relative aspect-square w-full overflow-hidden mb-2.5 bg-[#242424] shadow-[0_8px_24px_rgba(0,0,0,0.5)] ${
@@ -45,6 +68,7 @@ export default function MediaCard({
         <SmartImage
           src={resolvedImage}
           alt={title}
+          fallback={round || type === "artist" ? defaultArtistImg : undefined}
           className="w-full h-full object-cover"
         />
 

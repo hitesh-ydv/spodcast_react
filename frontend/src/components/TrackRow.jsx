@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Heart, Play, Pause, ListPlus, FolderPlus } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import api from "@/api/api";
@@ -6,6 +7,7 @@ import { useUserPlaylists } from "@/context/UserPlaylistsContext";
 import SmartImage from "./SmartImage";
 import Equalizer from "./Equalizer";
 import Tooltip from "./Tooltip";
+import { endSpodcastDrag, startSpodcastDrag } from "@/utils/dnd";
 import {
   formatDuration,
   getArtistList,
@@ -30,6 +32,7 @@ export default function TrackRow({
   const navigate = useNavigate();
   const { setQuery } = useSearch();
   const playlistsCtx = useUserPlaylists();
+  const [isDragging, setIsDragging] = useState(false);
   const id = getSongId(song);
   const title = getSongTitle(song);
   const image = getImageUrl(song.image, 1);
@@ -83,6 +86,16 @@ export default function TrackRow({
     <div
       role="button"
       tabIndex={0}
+      draggable={Boolean(id)}
+      onDragStart={(e) => {
+        if (!id) return;
+        const payload = startSpodcastDrag(e, song, "song");
+        if (payload) setIsDragging(true);
+      }}
+      onDragEnd={() => {
+        setIsDragging(false);
+        endSpodcastDrag();
+      }}
       onClick={onPlay}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -91,7 +104,9 @@ export default function TrackRow({
         }
       }}
       className={`cv-auto relative group flex items-center gap-2.5 sm:gap-3.5 px-2 sm:px-3 py-2 rounded-md transition-all duration-150 cursor-pointer ${
-        isCurrent
+        isDragging
+          ? "opacity-55 scale-[0.985] bg-violet-500/15"
+          : isCurrent
           ? "bg-white/[0.12]"
           : "hover:bg-white/[0.08]"
       }`}

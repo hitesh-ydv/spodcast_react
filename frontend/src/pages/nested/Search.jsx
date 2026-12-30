@@ -18,7 +18,6 @@ import {
   Sparkles,
   Moon,
   Guitar,
-  History,
 } from "lucide-react";
 import ScrollContainer from "@/layouts/ScrollContainer";
 import MediaCard from "@/components/MediaCard";
@@ -31,13 +30,22 @@ import { useRecent } from "@/context/RecentContext";
 import { useLibrary } from "@/context/LibraryContext";
 import { useQuickPicks } from "@/context/QuickPicksContext";
 import { useSettings } from "@/context/SettingsContext";
-import { useSearchResults } from "@/hooks/service";
+import { useSearchResults, useTrendingSongs } from "@/hooks/service";
 import { useCollectionPlayer } from "@/hooks/useCollectionPlayer";
 import api from "@/api/api";
 import { getArtistList, getImageUrl, getSongId, getSongTitle } from "@/utils/media";
 import { notify } from "@/utils/toast";
 
 const FILTERS = ["All", "Songs", "Artists", "Albums", "Playlists"];
+
+const TRENDING_LANGUAGES = [
+  { label: "Hindi", value: "hindi" },
+  { label: "Punjabi", value: "punjabi" },
+  { label: "English", value: "english" },
+  { label: "Haryanvi", value: "haryanvi" },
+  { label: "Tamil", value: "tamil" },
+  { label: "Telugu", value: "telugu" },
+];
 
 // Authentic Spotify-style bold Browse All categories (no green)
 const BROWSE_CATEGORIES = [
@@ -59,6 +67,7 @@ export default function Search() {
   const { query, setQuery } = useSearch();
   const [debouncedQuery, setDebouncedQuery] = useState(query);
   const [activeFilter, setActiveFilter] = useState("All");
+  const [trendingLang, setTrendingLang] = useState("hindi");
 
   const {
     playSong,
@@ -71,21 +80,19 @@ export default function Search() {
   const { saveToRecent } = useRecent();
   const { toggleLike, isLiked } = useLibrary();
   const { recordQuickPick } = useQuickPicks();
-  const {
-    settings,
-    recentSearches,
-    addRecentSearch,
-    removeRecentSearch,
-    clearRecentSearches,
-  } = useSettings();
+  const { settings, addRecentSearch } = useSettings();
   const { playCollection, isCollectionCurrent, isCollectionLoading } =
     useCollectionPlayer();
   const navigate = useNavigate();
 
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedQuery(query), 350);
+    const t = setTimeout(() => setDebouncedQuery(query), 450);
     return () => clearTimeout(t);
   }, [query]);
+
+  useEffect(() => {
+    setActiveFilter("All");
+  }, [debouncedQuery]);
 
   // Save to server-synced recent searches only after user settles on a query
   useEffect(() => {
@@ -98,6 +105,8 @@ export default function Search() {
   }, [query, addRecentSearch]);
 
   const { data, isLoading, isFetching } = useSearchResults(debouncedQuery);
+  const { data: trendingSongs = [], isLoading: isTrendingLoading } =
+    useTrendingSongs(trendingLang, 12, !query.trim());
 
   const topResults = data?.topResults || [];
   const songs = data?.songs || [];
@@ -143,73 +152,124 @@ export default function Search() {
     }
   };
 
-  // Authentic Spotify Empty / "Browse all" view
+  const playTrendingSong = (song) => {
+    const id = getSongId(song);
+    if (!id) return;
+    if (getSongId(currentSong) === id) {
+      togglePlayPause();
+      return;
+    }
+
+    playSong(id, trendingSongs.length > 0 ? trendingSongs : null, true);
+    const meta = {
+      id,
+      type: "song",
+      name: getSongTitle(song),
+      image: getImageUrl(song.image, 1),
+      artists: getArtistList(song),
+    };
+    saveToRecent({ ...meta, image: getImageUrl(song.image, 2) });
+    recordQuickPick(meta);
+  };
+
+  // Authentic Spotify Empty / "Browse all" view (full-bleed like Home.jsx so ScrollContainer aligns cleanly)
   if (!query.trim()) {
+    const languagePills = (
+      <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide px-3.5 sm:px-5 md:px-6 2xl:px-8 pb-1">
+        {TRENDING_LANGUAGES.map((lang) => {
+          const active = trendingLang === lang.value;
+          return (
+            <button
+              key={lang.value}
+              type="button"
+              onClick={() => setTrendingLang(lang.value)}
+              className={`px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-semibold whitespace-nowrap transition cursor-pointer btn-press ${
+                active
+                  ? "bg-white text-black"
+                  : "bg-[#232323] text-white/90 hover:bg-[#2f2f2f]"
+              }`}
+            >
+              {lang.label}
+            </button>
+          );
+        })}
+      </div>
+    );
+
     return (
-      <div className="p-3.5 sm:p-5 md:p-6 2xl:p-8 pb-12 space-y-8 fade-up-soft">
-        {recentSearches.length > 0 && (
-          <section>
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
-                <History size={18} className="text-[#b3b3b3]" />
-                Recent searches
+      <div className="pt-3.5 sm:pt-5 md:pt-6 2xl:pt-8 pb-12 space-y-6 2xl:space-y-8 fade-up-soft">
+        {/* Trending Now — exact Home.jsx shelf & MediaCard rhythm */}
+        <div className="space-y-2.5">
+          <div className="px-3.5 sm:px-5 md:px-6 2xl:px-8 flex items-end justify-between gap-4">
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl md:text-[22px] 2xl:text-2xl font-bold tracking-tight text-white truncate">
+                Trending now
               </h2>
-              <button
-                type="button"
-                onClick={clearRecentSearches}
-                className="text-xs font-bold text-[#b3b3b3] hover:text-white transition cursor-pointer"
-              >
-                Clear
-              </button>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {recentSearches.map((term) => (
+          </div>
+
+          {languagePills}
+
+          {isTrendingLoading ? (
+            <div className="flex flex-row overflow-hidden gap-0.5 sm:gap-1 pl-2 sm:pl-3 md:pl-4 2xl:pl-5 pb-1">
+              {Array.from({ length: 8 }).map((_, idx) => (
                 <div
-                  key={term}
-                  className="inline-flex items-center gap-1.5 pl-3.5 pr-1.5 py-1.5 rounded-full bg-[#242424] hover:bg-[#2f2f2f] transition text-xs font-semibold text-white"
+                  key={idx}
+                  className="flex-shrink-0 w-[144px] sm:w-[168px] md:w-[178px] xl:w-[192px] 2xl:w-[212px] min-[1920px]:w-[232px] rounded-md p-2 sm:p-2.5 2xl:p-3 animate-pulse"
                 >
-                  <button
-                    type="button"
-                    onClick={() => setQuery(term)}
-                    className="cursor-pointer"
-                  >
-                    {term}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${term}`}
-                    onClick={() => removeRecentSearch(term)}
-                    className="p-0.5 rounded-full text-[#b3b3b3] hover:text-white hover:bg-white/10 transition cursor-pointer"
-                  >
-                    <X size={12} />
-                  </button>
+                  <div className="aspect-square w-full rounded-md bg-white/[0.08] mb-2.5" />
+                  <div className="h-3.5 w-3/4 rounded bg-white/[0.08] mb-1.5" />
+                  <div className="h-3 w-1/2 rounded bg-white/[0.05]" />
                 </div>
               ))}
             </div>
-          </section>
-        )}
+          ) : trendingSongs.length > 0 ? (
+            <ScrollContainer>
+              {trendingSongs.map((song) => {
+                const id = getSongId(song);
+                return (
+                  <MediaCard
+                    key={id}
+                    id={id}
+                    type="song"
+                    title={getSongTitle(song)}
+                    image={song.image}
+                    item={song}
+                    isCurrent={getSongId(currentSong) === id}
+                    isPlaying={isPlaying}
+                    onPlay={() => playTrendingSong(song)}
+                  />
+                );
+              })}
+            </ScrollContainer>
+          ) : null}
+        </div>
 
-        <section>
-          <h1 className="text-2xl font-bold tracking-tight text-white mb-4">
+        {/* Browse All — auto-fill responsive grid scaled to actual pane width */}
+        <section className="px-3.5 sm:px-5 md:px-6 2xl:px-8">
+          <h1 className="text-xl sm:text-2xl 2xl:text-[26px] font-bold tracking-tight text-white mb-4">
             Browse all
           </h1>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[1920px]:grid-cols-7 gap-2.5 sm:gap-3.5 md:gap-4">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(195px,1fr))] lg:grid-cols-[repeat(auto-fill,minmax(220px,1fr))] 2xl:grid-cols-[repeat(auto-fill,minmax(245px,1fr))] gap-3 sm:gap-4 2xl:gap-5">
             {BROWSE_CATEGORIES.map(({ label, query: q, color, icon: Icon }) => (
               <button
                 key={label}
                 type="button"
                 onClick={() => setQuery(q)}
                 style={{ backgroundColor: color }}
-                className="relative h-28 sm:h-36 md:h-44 2xl:h-48 rounded-lg p-3 sm:p-4 text-left overflow-hidden cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all shadow-[0_8px_24px_rgba(0,0,0,0.35)] group"
+                className="relative aspect-[16/10] w-full rounded-xl p-4 sm:p-5 text-left overflow-hidden cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all shadow-[0_8px_24px_rgba(0,0,0,0.35)] group"
               >
-                <span className="relative z-10 text-base sm:text-xl md:text-[22px] font-extrabold tracking-tight text-white block pr-6 sm:pr-8 leading-tight">
+                <span className="relative z-10 text-lg sm:text-xl lg:text-[22px] 2xl:text-2xl font-extrabold tracking-tight text-white block pr-8 leading-tight">
                   {label}
                 </span>
 
                 {/* Classic Spotify tilted bottom-right graphic tile */}
-                <div className="absolute -right-3 -bottom-3 w-16 h-16 sm:w-22 sm:h-22 md:w-24 md:h-24 rounded-md bg-black/20 backdrop-blur-xs shadow-2xl rotate-[24deg] flex items-center justify-center border border-white/10 group-hover:rotate-[18deg] group-hover:scale-105 transition-transform duration-300">
-                  <Icon size={28} className="sm:w-9 sm:h-9 text-white/90 -rotate-[12deg]" />
+                <div className="absolute -right-3 -bottom-3 w-20 h-20 sm:w-24 sm:h-24 lg:w-26 lg:h-26 rounded-lg bg-black/20 backdrop-blur-xs shadow-2xl rotate-[24deg] flex items-center justify-center border border-white/10 group-hover:rotate-[18deg] group-hover:scale-105 transition-transform duration-300">
+                  <Icon
+                    size={32}
+                    className="sm:w-10 sm:h-10 text-white/90 -rotate-[12deg]"
+                  />
                 </div>
               </button>
             ))}
@@ -412,38 +472,6 @@ export default function Search() {
                 </div>
               )}
 
-              {artists.length > 0 && (
-                <ScrollContainer
-                  title="Artists"
-                  actionLabel="Show all"
-                  onAction={() => setActiveFilter("Artists")}
-                >
-                  {artists.map((artist) => (
-                    <MediaCard
-                      key={artist.id}
-                      id={artist.id}
-                      type="artist"
-                      title={artist.name}
-                      image={artist.image}
-                      subtitle="Artist"
-                      round
-                      isCurrent={isCollectionCurrent("artist", artist.id)}
-                      isPlaying={isPlaying}
-                      isLoading={isCollectionLoading("artist", artist.id)}
-                      onPlay={() =>
-                        playCollection({
-                          id: artist.id,
-                          type: "artist",
-                          title: artist.name,
-                          image: artist.image,
-                          item: artist,
-                        })
-                      }
-                    />
-                  ))}
-                </ScrollContainer>
-              )}
-
               {albums.length > 0 && (
                 <ScrollContainer
                   title="Albums"
@@ -499,6 +527,38 @@ export default function Search() {
                           title: pl.name,
                           image: pl.image,
                           item: pl,
+                        })
+                      }
+                    />
+                  ))}
+                </ScrollContainer>
+              )}
+
+              {artists.length > 0 && (
+                <ScrollContainer
+                  title="Artists"
+                  actionLabel="Show all"
+                  onAction={() => setActiveFilter("Artists")}
+                >
+                  {artists.map((artist) => (
+                    <MediaCard
+                      key={artist.id}
+                      id={artist.id}
+                      type="artist"
+                      title={artist.name}
+                      image={artist.image}
+                      subtitle="Artist"
+                      round
+                      isCurrent={isCollectionCurrent("artist", artist.id)}
+                      isPlaying={isPlaying}
+                      isLoading={isCollectionLoading("artist", artist.id)}
+                      onPlay={() =>
+                        playCollection({
+                          id: artist.id,
+                          type: "artist",
+                          title: artist.name,
+                          image: artist.image,
+                          item: artist,
                         })
                       }
                     />

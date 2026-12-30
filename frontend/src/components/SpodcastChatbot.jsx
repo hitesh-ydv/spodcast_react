@@ -76,12 +76,57 @@ function pickRandomFallback(firstName = "") {
   return lines[Math.floor(Math.random() * lines.length)];
 }
 
+const BOT_POS_STORAGE_KEY = "spodbot_fab_pos";
+const FAB_MARGIN = 12;
+
+function getFabSize() {
+  return typeof window !== "undefined" && window.innerWidth >= 640 ? 48 : 44;
+}
+
+function getDefaultFabPos() {
+  if (typeof window === "undefined") return { x: 20, y: 20 };
+  const size = getFabSize();
+  const right = window.innerWidth >= 640 ? 20 : 12;
+  const bottom = window.innerWidth >= 768 ? 98 : 86;
+  return {
+    x: Math.max(FAB_MARGIN, window.innerWidth - size - right),
+    y: Math.max(FAB_MARGIN, window.innerHeight - size - bottom),
+  };
+}
+
+function clampFabPos(pos) {
+  if (typeof window === "undefined") return pos;
+  const size = getFabSize();
+  return {
+    x: Math.max(FAB_MARGIN, Math.min(window.innerWidth - size - FAB_MARGIN, pos.x)),
+    y: Math.max(FAB_MARGIN, Math.min(window.innerHeight - size - FAB_MARGIN, pos.y)),
+  };
+}
+
+function loadInitialFabPos() {
+  if (typeof window === "undefined") return { x: 20, y: 20 };
+  try {
+    const saved = localStorage.getItem(BOT_POS_STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Number.isFinite(parsed?.x) && Number.isFinite(parsed?.y)) {
+        return clampFabPos(parsed);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return getDefaultFabPos();
+}
+
 export default function SpodcastChatbot() {
   const navigate = useNavigate();
   const { data: user } = useCurrentUser();
   const firstName = (user?.name || "").trim().split(" ")[0] || "";
 
   const [open, setOpen] = useState(false);
+  const [fabPos, setFabPos] = useState(loadInitialFabPos);
+  const [isDragging, setIsDragging] = useState(false);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState(() => [createWelcomeMessage(firstName)]);
@@ -90,6 +135,16 @@ export default function SpodcastChatbot() {
   const [lastMood, setLastMood] = useState({ label: "", query: "" });
   const bottomRef = useRef(null);
   const inputRef = useRef(null);
+  const panelRef = useRef(null);
+  const dragRef = useRef({
+    active: false,
+    moved: false,
+    startX: 0,
+    startY: 0,
+    originX: 0,
+    originY: 0,
+    pointerId: null,
+  });
 
   const {
     currentSong,
@@ -179,6 +234,98 @@ export default function SpodcastChatbot() {
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
+  // Close chat when clicking/tapping anywhere outside the chat panel
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e) => {
+      if (panelRef.current && !panelRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("touchstart", onPointerDown, { passive: true });
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("touchstart", onPointerDown);
+    };
+  }, [open]);
+
+  // Keep draggable FAB safely inside viewport on resize
+  useEffect(() => {
+    const onResize = () => setFabPos((prev) => clampFabPos(prev));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const handleFabPointerDown = (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    dragRef.current = {
+      active: true,
+      moved: false,
+      startX: e.clientX,
+      startY: e.clientY,
+      originX: fabPos.x,
+      originY: fabPos.y,
+      pointerId: e.pointerId,
+    };
+    setIsDragging(true);
+  };
+
+  const handleFabPointerMove = (e) => {
+    if (!dragRef.current.active) return;
+    const dx = e.clientX - dragRef.current.startX;
+    const dy = e.clientY - dragRef.current.startY;
+    if (!dragRef.current.moved && Math.hypot(dx, dy) < 6) return;
+    dragRef.current.moved = true;
+    setFabPos(clampFabPos({ x: dragRef.current.originX + dx, y: dragRef.current.originY + dy }));
+  };
+
+  const handleFabPointerUp = (e) => {
+    if (!dragRef.current.active) return;
+    try {
+      e.currentTarget.releasePointerCapture?.(dragRef.current.pointerId);
+    } catch {
+      // ignore if already released
+    }
+    const wasMoved = dragRef.current.moved;
+    dragRef.current.active = false;
+    setIsDragging(false);
+
+    if (wasMoved) {
+      const finalPos = clampFabPos({
+        x: dragRef.current.originX + (e.clientX - dragRef.current.startX),
+        y: dragRef.current.originY + (e.clientY - dragRef.current.startY),
+      });
+      setFabPos(finalPos);
+      try {
+        localStorage.setItem(BOT_POS_STORAGE_KEY, JSON.stringify(finalPos));
+      } catch {
+        // ignore storage errors
+      }
+    } else {
+      setOpen(true);
+    }
+  };
+
+  const getDesktopPanelStyle = () => {
+    if (typeof window === "undefined" || window.innerWidth < 640) return undefined;
+    const panelW = 390;
+    const panelH = Math.min(window.innerHeight * 0.68, 560);
+    const size = getFabSize();
+    const pad = 16;
+
+    const preferLeft = fabPos.x + size / 2 > window.innerWidth / 2;
+    const rawLeft = preferLeft ? fabPos.x + size - panelW : fabPos.x;
+    const left = Math.max(pad, Math.min(window.innerWidth - panelW - pad, rawLeft));
+
+    const preferUp = fabPos.y + size / 2 > window.innerHeight / 2;
+    const rawTop = preferUp ? fabPos.y + size - panelH : fabPos.y;
+    const top = Math.max(pad, Math.min(window.innerHeight - panelH - pad, rawTop));
+
+    return { left, top, width: panelW, height: panelH };
+  };
+
   const pushBot = (payload) => {
     setMessages((prev) => [
       ...prev.slice(-29),
@@ -205,7 +352,7 @@ export default function SpodcastChatbot() {
 
     const history = currentMessages
       .filter((m) => m.id !== "welcome" && (m.role === "user" || m.role === "bot") && m.text)
-      .slice(-6)
+      .slice(-14)
       .map((m) => ({ role: m.role, text: m.text }));
 
     const controller = new AbortController();
@@ -1064,19 +1211,27 @@ export default function SpodcastChatbot() {
 
   return (
     <>
-      {/* Minimal Floating Launcher */}
+      {/* Draggable Minimal Floating Launcher */}
       <AnimatePresence>
         {!open && !rightDrawerOpen && (
           <motion.button
             type="button"
             initial={{ opacity: 0, scale: 0.88 }}
-            animate={{ opacity: 1, scale: 1 }}
+            animate={{ opacity: 1, scale: isDragging ? 1.08 : 1 }}
             exit={{ opacity: 0, scale: 0.88 }}
-            transition={{ duration: 0.18 }}
-            onClick={() => setOpen(true)}
-            aria-label="Open SpodBot"
-            title="SpodBot"
-            className="fixed bottom-[86px] md:bottom-[98px] right-3 sm:right-5 z-[55] w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#1f1f1f] hover:bg-[#2a2a2a] border border-white/15 text-violet-300 shadow-[0_10px_28px_rgba(0,0,0,0.6)] flex items-center justify-center hover:scale-105 active:scale-95 transition cursor-pointer"
+            transition={{ duration: 0.16 }}
+            onPointerDown={handleFabPointerDown}
+            onPointerMove={handleFabPointerMove}
+            onPointerUp={handleFabPointerUp}
+            onPointerCancel={handleFabPointerUp}
+            style={{ left: fabPos.x, top: fabPos.y }}
+            aria-label="Open SpodBot (drag to move)"
+            title="SpodBot (drag to move)"
+            className={`fixed z-[55] w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#1f1f1f] hover:bg-[#2a2a2a] border border-white/15 text-violet-300 shadow-[0_10px_28px_rgba(0,0,0,0.6)] flex items-center justify-center touch-none select-none ${
+              isDragging
+                ? "cursor-grabbing ring-2 ring-violet-400/50 shadow-[0_14px_36px_rgba(139,92,246,0.35)]"
+                : "cursor-grab hover:scale-105 active:scale-95 transition-[background-color,transform,box-shadow]"
+            }`}
           >
             <Sparkles size={20} />
           </motion.button>
@@ -1087,11 +1242,13 @@ export default function SpodcastChatbot() {
       <AnimatePresence>
         {open && (
           <motion.div
+            ref={panelRef}
             initial={{ opacity: 0, y: 14, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 14, scale: 0.97 }}
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className="fixed inset-x-3 bottom-[84px] sm:inset-x-auto sm:right-5 sm:bottom-[98px] sm:w-[390px] h-[min(68dvh,560px)] z-[65] flex flex-col rounded-2xl bg-[#121212]/98 backdrop-blur-xl border border-white/[0.08] shadow-[0_24px_80px_rgba(0,0,0,0.85)] overflow-hidden"
+            style={getDesktopPanelStyle()}
+            className="fixed inset-x-3 bottom-[84px] sm:inset-x-auto sm:bottom-auto z-[65] h-[min(68dvh,560px)] sm:h-auto flex flex-col rounded-2xl bg-[#121212]/98 backdrop-blur-xl border border-white/[0.08] shadow-[0_24px_80px_rgba(0,0,0,0.85)] overflow-hidden"
           >
             {/* Airy Minimal Header */}
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/[0.06] shrink-0">

@@ -1,4 +1,4 @@
-const MAX_RECENT_SEARCHES = 12;
+const MAX_RECENT_SEARCHES = 5;
 const MAX_ACTIVITY_ITEMS = 40;
 
 export const DEFAULT_AUDIO_LAB = {

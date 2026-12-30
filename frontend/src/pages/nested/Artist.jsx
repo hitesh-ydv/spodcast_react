@@ -30,6 +30,7 @@ import { extractDominantColor, DEFAULT_THEME } from "@/utils/extractColor";
 import { formatCount, getImageUrl, getSongId } from "@/utils/media";
 import { copyToClipboard } from "@/utils/clipboard";
 import { notify } from "@/utils/toast";
+import { endSpodcastDrag, startSpodcastDrag } from "@/utils/dnd";
 
 export default function Artist() {
   const { id } = useParams();
@@ -145,12 +146,20 @@ export default function Artist() {
     <DetailBackdrop theme={theme}>
       {/* Hero — matches Album & Playlist proportions */}
       <div className="flex flex-col items-center text-center sm:flex-row sm:items-end sm:text-left gap-5 sm:gap-6 px-4 sm:px-6 md:px-8 2xl:px-10 pt-6 sm:pt-8 md:pt-10 pb-6">
-        <SmartImage
-          src={imageUrl}
-          alt={artist.name}
-          eager
-          className="w-40 h-40 sm:w-44 sm:h-44 md:w-52 md:h-52 xl:w-60 xl:h-60 2xl:w-64 2xl:h-64 rounded-full object-cover shadow-[0_18px_50px_rgba(0,0,0,0.65)] border border-white/10 shrink-0"
-        />
+        <div
+          draggable
+          onDragStart={(e) => startSpodcastDrag(e, artist, "artist")}
+          onDragEnd={endSpodcastDrag}
+          title="Drag to Your Library"
+          className="cursor-grab active:cursor-grabbing shrink-0 rounded-full transition-transform duration-200 hover:scale-[1.02]"
+        >
+          <SmartImage
+            src={imageUrl}
+            alt={artist.name}
+            eager
+            className="w-40 h-40 sm:w-44 sm:h-44 md:w-52 md:h-52 xl:w-60 xl:h-60 2xl:w-64 2xl:h-64 rounded-full object-cover shadow-[0_18px_50px_rgba(0,0,0,0.65)] border border-white/10 shrink-0 pointer-events-none"
+          />
+        </div>
 
         <div className="min-w-0 space-y-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.14em] text-zinc-200/90">

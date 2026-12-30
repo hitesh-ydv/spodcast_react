@@ -1,22 +1,30 @@
 import fallbackImg from "@/assets/playlist_cover.jpg";
+import defaultArtistImg from "@/assets/default-artist.jpg";
 import { decodeHtmlString } from "./decodeHtml";
+
+const DEFAULT_ARTIST_PLACEHOLDER_RE =
+  /artist-default(?:-[a-z0-9]+)?\.(?:png|jpe?g|webp)|\/_i\/3\.0\/artist-default/i;
+
+function resolveImageCandidate(url) {
+  if (!url || typeof url !== "string") return "";
+  if (DEFAULT_ARTIST_PLACEHOLDER_RE.test(url)) return defaultArtistImg;
+  return url.includes("150x150") ? url.replace("150x150", "500x500") : url;
+}
 
 export function getImageUrl(image, preferred = 2) {
   if (!image) return fallbackImg;
   if (typeof image === "string") {
-    return image.includes("150x150")
-      ? image.replace("150x150", "500x500")
-      : image;
+    return resolveImageCandidate(image) || fallbackImg;
   }
   if (Array.isArray(image)) {
-    return (
+    const raw =
       image[preferred]?.url ||
       image[image.length - 1]?.url ||
       image[0]?.url ||
-      fallbackImg
-    );
+      "";
+    return resolveImageCandidate(raw) || fallbackImg;
   }
-  return image.url || fallbackImg;
+  return resolveImageCandidate(image.url) || fallbackImg;
 }
 
 export function getSongId(song) {

@@ -131,7 +131,7 @@ export const SettingsProvider = ({ children }) => {
           });
         }
         if (Array.isArray(data.data.recentSearches)) {
-          setRecentSearches(data.data.recentSearches);
+          setRecentSearches(data.data.recentSearches.slice(0, 5));
         }
         if (Array.isArray(data.data.activity)) {
           setActivityItems(data.data.activity);
@@ -217,7 +217,7 @@ export const SettingsProvider = ({ children }) => {
       [
         clean,
         ...prev.filter((s) => s.toLowerCase() !== clean.toLowerCase()),
-      ].slice(0, 12)
+      ].slice(0, 5)
     );
 
     const token = localStorage.getItem("token");
