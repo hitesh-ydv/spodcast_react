@@ -429,6 +429,17 @@ export default function Navbar() {
             <MenuItem>
               <button
                 type="button"
+                onClick={() => navigate("/blend")}
+                className="flex w-full items-center justify-between rounded-[4px] px-3 py-2.5 text-[13px] font-medium text-fuchsia-300 data-[focus]:bg-fuchsia-500/15 cursor-pointer"
+              >
+                <span>Blend with Friends</span>
+                <Users size={15} />
+              </button>
+            </MenuItem>
+
+            <MenuItem>
+              <button
+                type="button"
                 onClick={() => navigate("/notifications")}
                 className="flex w-full items-center justify-between rounded-[4px] px-3 py-2.5 text-[13px] font-medium data-[focus]:bg-white/10 cursor-pointer"
               >

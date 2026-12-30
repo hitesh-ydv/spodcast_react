@@ -13,6 +13,7 @@ import {
   Trash2,
   Plus,
   Pencil,
+  Users,
 } from "lucide-react";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import { useLibrary } from "@/context/LibraryContext";
@@ -149,6 +150,15 @@ export default function LibraryPage() {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => navigate("/blend")}
+            className="h-8 px-2.5 sm:px-3 rounded-full bg-fuchsia-500/20 hover:bg-fuchsia-500/30 border border-fuchsia-400/30 text-xs font-semibold text-fuchsia-200 flex items-center gap-1.5 transition cursor-pointer btn-press"
+          >
+            <Users size={13} />
+            <span>Blend</span>
+          </button>
+
           <button
             type="button"
             onClick={() => openCreatePlaylistModal()}

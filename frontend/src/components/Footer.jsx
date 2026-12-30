@@ -22,6 +22,8 @@ import { useAudio } from "@/context/AudioContext";
 import { useLibrary } from "@/context/LibraryContext";
 import SmartImage from "./SmartImage";
 import VolumeControl from "./VolumeControl";
+import MiniPlayerButton from "./MiniPlayerButton";
+import QuickAudioControls from "./QuickAudioControls";
 import Tooltip from "./Tooltip";
 import {
   formatDuration,
@@ -487,7 +489,11 @@ export default function FooterPlayer() {
             />
           )}
 
+          <QuickAudioControls />
+
           <VolumeControl compactOnTablet />
+
+          <MiniPlayerButton />
 
           {currentSong && (
             <Tooltip content="Fullscreen (F)">

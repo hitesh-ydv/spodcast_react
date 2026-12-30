@@ -12,6 +12,7 @@ import quickPicksRoutes from "./routes/quickPicks.routes.js";
 import recommendationRoutes from "./routes/recommendation.routes.js";
 import userDataRoutes from "./routes/userData.routes.js";
 import userPlaylistsRoutes from "./routes/userPlaylists.routes.js";
+import blendRoutes from "./routes/blend.routes.js";
 import chatRoutes from "./routes/chat.routes.js";
 import { allowedOrigins } from "./config/cors.js";
 
@@ -45,6 +46,7 @@ app.route("/api/quick-picks", quickPicksRoutes);
 app.route("/api/recommendations", recommendationRoutes);
 app.route("/api/user-data", userDataRoutes);
 app.route("/api/user-playlists", userPlaylistsRoutes);
+app.route("/api/blend", blendRoutes);
 app.route("/api/chat", chatRoutes);
 
 app.get("/health", (c) => {

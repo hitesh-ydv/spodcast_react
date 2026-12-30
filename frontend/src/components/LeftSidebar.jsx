@@ -619,6 +619,52 @@ export default function LeftSidebar() {
           </div>
         )}
 
+        {/* Pinned Blend Row — impossible to miss on desktop & collapsed sidebar */}
+        {(!filter || filter === "playlists") && (
+          <Tooltip
+            content={finalCollapsed ? "Blend with Friends" : ""}
+            placement="right"
+          >
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => navigate("/blend")}
+              onKeyDown={(e) => e.key === "Enter" && navigate("/blend")}
+              className={`group w-full flex items-center ${
+                finalCollapsed ? "justify-center" : "gap-3"
+              } p-2 rounded-md transition-colors cursor-pointer text-left ${
+                location.pathname.startsWith("/blend")
+                  ? "bg-white/[0.1]"
+                  : "hover:bg-white/[0.06]"
+              }`}
+            >
+              <span className="w-12 h-12 rounded-[4px] shrink-0 bg-gradient-to-br from-violet-600 via-fuchsia-600 to-indigo-600 flex items-center justify-center shadow-lg">
+                <span className="flex items-center -space-x-2">
+                  <span className="w-4 h-4 rounded-full bg-white/90" />
+                  <span className="w-4 h-4 rounded-full bg-white/55 backdrop-blur-sm" />
+                </span>
+              </span>
+
+              {!finalCollapsed && (
+                <div className="min-w-0 flex-1">
+                  <p
+                    className={`text-[15px] font-medium leading-[1.25] truncate ${
+                      location.pathname.startsWith("/blend")
+                        ? "text-fuchsia-300"
+                        : "text-white"
+                    }`}
+                  >
+                    Blend
+                  </p>
+                  <p className="text-[13px] text-[#b3b3b3] leading-[1.25] mt-0.5 truncate">
+                    Match taste with friends
+                  </p>
+                </div>
+              )}
+            </div>
+          </Tooltip>
+        )}
+
         {/* Compact create button when collapsed */}
         {finalCollapsed && (
           <Tooltip content="Create playlist" placement="right">
