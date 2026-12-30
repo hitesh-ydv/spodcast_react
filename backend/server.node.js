@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import { compress } from "hono/compress";
 import { cors } from "hono/cors";
 import { WebSocketServer } from "ws";
+import { jwtVerify } from "jose";
 
 import authRoutes from "./src/routes/auth.routes.js";
 import userRoutes from "./src/routes/user.routes.js";
@@ -20,13 +21,27 @@ import recommendationRoutes from "./src/routes/recommendation.routes.js";
 import userDataRoutes from "./src/routes/userData.routes.js";
 import userPlaylistsRoutes from "./src/routes/userPlaylists.routes.js";
 import blendRoutes from "./src/routes/blend.routes.js";
+import dmRoutes from "./src/routes/dm.routes.js";
 import chatRoutes from "./src/routes/chat.routes.js";
 import { allowedOrigins as baseAllowedOrigins } from "./src/config/cors.js";
 import { isValidRoomCode } from "./src/utils/response.js";
 import { createD1HttpClient } from "./src/utils/d1Http.js";
-import { generatePublicId } from "./src/repositories/user.repository.js";
+import { getJwtKey } from "./src/utils/jwt.js";
+import { closeChatDb, initChatDb } from "./src/utils/chatDb.js";
+import {
+  broadcastToAllDmUsers,
+  getAllNowPlaying,
+  getOnlineUserIds,
+  registerDmSocket,
+  sendToUser,
+  setUserNowPlaying,
+  unregisterDmSocket,
+} from "./src/utils/dmHub.js";
+import { findByPublicId, generatePublicId } from "./src/repositories/user.repository.js";
+import { getChatProfile } from "./src/repositories/dm.repository.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+initChatDb(__dirname);
 
 const HOST = process.env.HOST || "127.0.0.1";
 const PORT = Number(process.env.PORT || 8787);
@@ -785,6 +800,7 @@ app.route("/api/recommendations", recommendationRoutes);
 app.route("/api/user-data", userDataRoutes);
 app.route("/api/user-playlists", userPlaylistsRoutes);
 app.route("/api/blend", blendRoutes);
+app.route("/api/dm", dmRoutes);
 app.route("/api/chat", chatRoutes);
 
 app.get("/health", async (c) => {
@@ -833,6 +849,11 @@ const wss = new WebSocketServer({
   maxPayload: WS_MAX_PAYLOAD_BYTES,
 });
 
+const dmWss = new WebSocketServer({
+  noServer: true,
+  maxPayload: 32 * 1024,
+});
+
 const heartbeat = setInterval(() => {
   for (const ws of wss.clients) {
     if (ws.isAlive === false) {
@@ -842,8 +863,103 @@ const heartbeat = setInterval(() => {
     ws.isAlive = false;
     ws.ping();
   }
+  for (const ws of dmWss.clients) {
+    if (ws.isAlive === false) {
+      ws.terminate();
+      continue;
+    }
+    ws.isAlive = false;
+    ws.ping();
+  }
 }, WS_HEARTBEAT_MS);
 heartbeat.unref();
+
+dmWss.on("connection", (ws, _req, { publicId }) => {
+  ws.isAlive = true;
+  ws.on("pong", () => {
+    ws.isAlive = true;
+  });
+
+  const cameOnline = registerDmSocket(publicId, ws);
+
+  // Send initial online list & live now-playing snapshot
+  try {
+    ws.send(
+      JSON.stringify({
+        type: "DM_INIT",
+        payload: {
+          onlineUsers: getOnlineUserIds(),
+          nowPlaying: getAllNowPlaying(),
+        },
+      })
+    );
+  } catch {
+    // ignore
+  }
+
+  if (cameOnline) {
+    broadcastToAllDmUsers(
+      { type: "PRESENCE", payload: { userId: publicId, online: true } },
+      publicId
+    );
+  }
+
+  ws.on("message", (raw) => {
+    try {
+      const msg = JSON.parse(raw.toString("utf8"));
+      if (!msg || typeof msg !== "object") return;
+      const { type, payload = {} } = msg;
+
+      if (type === "PING") {
+        ws.send(JSON.stringify({ type: "PONG" }));
+      } else if (type === "TYPING") {
+        const toUserId = String(payload.toUserId || "").slice(0, 64);
+        const convId = String(payload.convId || "").slice(0, 64);
+        if (toUserId) {
+          sendToUser(toUserId, {
+            type: "TYPING",
+            payload: {
+              convId,
+              fromUserId: publicId,
+              isTyping: Boolean(payload.isTyping),
+            },
+          });
+        }
+      } else if (type === "NOW_PLAYING") {
+        const profile = getChatProfile(publicId);
+        if (profile && !profile.showNowPlaying) {
+          setUserNowPlaying(publicId, null);
+          broadcastToAllDmUsers(
+            { type: "NOW_PLAYING", payload: { userId: publicId, song: null } },
+            publicId
+          );
+          return;
+        }
+        const song = payload.song?.id ? payload.song : null;
+        setUserNowPlaying(publicId, song);
+        broadcastToAllDmUsers(
+          { type: "NOW_PLAYING", payload: { userId: publicId, song } },
+          publicId
+        );
+      }
+    } catch {
+      // ignore invalid frames
+    }
+  });
+
+  const cleanup = () => {
+    const wentOffline = unregisterDmSocket(publicId, ws);
+    if (wentOffline) {
+      broadcastToAllDmUsers(
+        { type: "PRESENCE", payload: { userId: publicId, online: false } },
+        publicId
+      );
+    }
+  };
+
+  ws.on("close", cleanup);
+  ws.on("error", cleanup);
+});
 
 wss.on("connection", (ws, _req, { roomId, session }) => {
   ws.isAlive = true;
@@ -950,8 +1066,43 @@ const server = serve(
   }
 );
 
-server.on("upgrade", (req, socket, head) => {
+server.on("upgrade", async (req, socket, head) => {
   const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+
+  // Authenticated DM WebSocket (/api/dm/ws?token=<JWT>)
+  if (url.pathname === "/api/dm/ws") {
+    try {
+      const token = (url.searchParams.get("token") || "").trim();
+      if (!token || !process.env.JWT_SECRET) {
+        socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+      const { payload } = await jwtVerify(token, getJwtKey(process.env.JWT_SECRET), {
+        algorithms: ["HS256"],
+      });
+      const sub = typeof payload?.sub === "string" ? payload.sub : "";
+      if (!sub) {
+        socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+      const user = await findByPublicId(d1Db, sub);
+      if (!user || (user.status && user.status !== "active")) {
+        socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+      dmWss.handleUpgrade(req, socket, head, (ws) => {
+        dmWss.emit("connection", ws, req, { publicId: user.public_id });
+      });
+    } catch {
+      socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+      socket.destroy();
+    }
+    return;
+  }
+
   const wsMatch = url.pathname.match(/^\/api\/room\/([^/]+)\/ws$/);
 
   if (!wsMatch) {
@@ -989,9 +1140,14 @@ function shutdown() {
   for (const ws of wss.clients) {
     ws.terminate();
   }
+  for (const ws of dmWss.clients) {
+    ws.terminate();
+  }
   wss.close();
+  dmWss.close();
   server.close(() => {
     stmtCache.clear();
+    closeChatDb();
     if (sqlite) sqlite.close();
     process.exit(0);
   });

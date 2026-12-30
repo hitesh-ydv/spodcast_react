@@ -48,6 +48,9 @@ app.route("/api/user-data", userDataRoutes);
 app.route("/api/user-playlists", userPlaylistsRoutes);
 app.route("/api/blend", blendRoutes);
 app.route("/api/chat", chatRoutes);
+app.all("/api/dm/*", (c) =>
+  c.json({ success: false, message: "Chat service runs on VPS Node runtime" }, 503)
+);
 
 app.get("/health", (c) => {
   return c.json({

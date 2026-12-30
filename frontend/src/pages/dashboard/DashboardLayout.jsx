@@ -8,12 +8,14 @@ import MaintenanceModal from "@/components/MaintenanceModal";
 import BrandMark from "@/components/BrandMark";
 import { AudioProvider } from "@/context/AudioContext";
 import { RoomProvider } from "@/context/RoomContext";
+import { DmProvider } from "@/context/DmContext";
 import { useOffline } from "@/context/OfflineProvider";
 import { useUserPlaylists } from "@/context/UserPlaylistsContext";
 
 const PlaylistModal = lazy(() => import("@/components/PlaylistModal"));
 const SpodcastChatbot = lazy(() => import("@/components/SpodcastChatbot"));
 const RoomReactionsOverlay = lazy(() => import("@/components/RoomReactionsOverlay"));
+const ChatProfileSetupModal = lazy(() => import("@/components/ChatProfileSetupModal"));
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -49,6 +51,7 @@ export default function DashboardLayout() {
   return (
     <AudioProvider>
       <RoomProvider>
+        <DmProvider>
         {loading && (
           <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black gap-5 fade-up-soft">
             <div className="relative flex items-center justify-center">
@@ -82,6 +85,7 @@ export default function DashboardLayout() {
             <Suspense fallback={null}>
               <SpodcastChatbot />
               <RoomReactionsOverlay />
+              <ChatProfileSetupModal />
             </Suspense>
 
             {modalState.open && (
@@ -91,6 +95,7 @@ export default function DashboardLayout() {
             )}
           </div>
         )}
+        </DmProvider>
       </RoomProvider>
     </AudioProvider>
   );

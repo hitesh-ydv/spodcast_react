@@ -16,6 +16,7 @@ const LibraryPage = lazy(() => import("../pages/nested/Library"));
 const SettingsPage = lazy(() => import("../pages/nested/Settings"));
 const WrappedPage = lazy(() => import("../pages/nested/Wrapped"));
 const BlendPage = lazy(() => import("../pages/nested/Blend"));
+const MessagesPage = lazy(() => import("../pages/nested/Messages"));
 const ErrorPage = lazy(() => import("../pages/dashboard/ErrorPage"));
 
 export default function MainContent() {
@@ -85,6 +86,8 @@ export default function MainContent() {
             <Route path="/wrapped" element={<WrappedPage />} />
             <Route path="/blend" element={<BlendPage />} />
             <Route path="/blend/:code" element={<BlendPage />} />
+            <Route path="/messages" element={<MessagesPage />} />
+            <Route path="/messages/:convId" element={<MessagesPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<ErrorPage />} />
           </Routes>

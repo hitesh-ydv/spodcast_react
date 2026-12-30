@@ -10,6 +10,7 @@ import {
   Bell,
   Users,
   Radio,
+  MessageCircle,
   LogOut,
   User as UserIcon,
   Settings,
@@ -24,6 +25,7 @@ import { useUserPlaylists } from "@/context/UserPlaylistsContext";
 import { useRecent } from "@/context/RecentContext";
 import { useQuickPicks } from "@/context/QuickPicksContext";
 import { useRoom } from "@/context/RoomContext";
+import { useDm } from "@/context/DmContext";
 import { useSettings } from "@/context/SettingsContext";
 import { useCurrentUser } from "@/hooks/service";
 import { usePWAInstall } from "@/hooks/usePWAInstall";
@@ -47,6 +49,7 @@ export default function Navbar() {
   const { clearRecentPlayed } = useRecent();
   const { clearQuickPicksData } = useQuickPicks();
   const { room, unreadChatCount } = useRoom();
+  const { totalBadge: dmUnreadBadge } = useDm() || {};
   const {
     clearUserData,
     recentSearches,
@@ -349,6 +352,26 @@ export default function Navbar() {
               </>
             ) : (
               <Users size={18} />
+            )}
+          </button>
+        </Tooltip>
+
+        <Tooltip content="Messages" placement="bottom">
+          <button
+            type="button"
+            onClick={() => navigate("/messages")}
+            aria-label="Messages"
+            className={`relative w-9 h-9 rounded-full flex items-center justify-center transition cursor-pointer btn-press ${
+              location.pathname.startsWith("/messages")
+                ? "text-white bg-[#1f1f1f]"
+                : "text-[#b3b3b3] hover:text-white hover:bg-[#1f1f1f]"
+            }`}
+          >
+            <MessageCircle size={18} />
+            {dmUnreadBadge > 0 && (
+              <span className="absolute top-0.5 right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-fuchsia-500 text-white text-[9px] font-black flex items-center justify-center tabular-nums ring-2 ring-black">
+                {dmUnreadBadge > 9 ? "9+" : dmUnreadBadge}
+              </span>
             )}
           </button>
         </Tooltip>
