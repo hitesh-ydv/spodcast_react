@@ -11,8 +11,6 @@ import {
   FolderPlus,
   Share2,
   MoreHorizontal,
-  Copy,
-  AlignLeft,
   Pin,
   PinOff,
   Disc3,
@@ -23,6 +21,7 @@ import SmartImage from "@/components/SmartImage";
 import Tooltip from "@/components/Tooltip";
 import StudioLoader from "@/components/StudioLoader";
 import DetailBackdrop from "@/components/DetailBackdrop";
+import SyncedLyrics from "@/components/SyncedLyrics";
 import { useAudio } from "@/context/AudioContext";
 import { useRecent } from "@/context/RecentContext";
 import { useLibrary } from "@/context/LibraryContext";
@@ -54,17 +53,14 @@ export default function Song() {
   } = useAudio();
 
   const [theme, setTheme] = useState(DEFAULT_THEME);
-  const [showMoreLyrics, setShowMoreLyrics] = useState(false);
   const [showDownload, setShowDownload] = useState(false);
 
   const track = songQuery.data?.[0];
-  const lyrics = lyricsQuery.data || "";
   const recommendedSongs = recommendationsQuery.data || [];
   const imageUrl = getImageUrl(track?.image, 2);
 
   useEffect(() => {
     if (!track) return;
-    setShowMoreLyrics(false);
     let active = true;
     extractDominantColor(imageUrl).then((res) => {
       if (active) setTheme(res);
@@ -103,15 +99,6 @@ export default function Song() {
   const fullQueue =
     recommendedSongs.length > 0 ? [track, ...recommendedSongs] : [track];
 
-  const lines = lyrics
-    ? lyrics
-        .split(/<br\s*\/?>|\n/i)
-        .map((l) => l.trim())
-        .filter(Boolean)
-    : [];
-  const MAX_LINES = 12;
-  const displayedLines = showMoreLyrics ? lines : lines.slice(0, MAX_LINES);
-
   const rememberTrack = () => {
     const payload = {
       id: track.id,
@@ -137,12 +124,6 @@ export default function Song() {
     setPlaylistSongs(shuffled);
     rememberTrack();
     playSong(getSongId(shuffled[0]), shuffled, true);
-  };
-
-  const handleCopyLyrics = async () => {
-    const ok = await copyToClipboard(lines.join("\n"));
-    if (ok) notify.success("Lyrics copied", { id: "lyrics" });
-    else notify.error("Couldn't copy lyrics", { id: "lyrics" });
   };
 
   const handleShare = async () => {
@@ -373,43 +354,11 @@ export default function Song() {
         </div>
 
         {/* Lyrics */}
-        {lines.length > 0 && (
-          <section className="px-4 sm:px-6 md:px-8 2xl:px-10 mt-2 max-w-3xl 2xl:max-w-4xl">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
-                <AlignLeft size={18} className="text-violet-400" />
-                Lyrics
-              </h2>
-              <button
-                type="button"
-                onClick={handleCopyLyrics}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-white transition cursor-pointer btn-press"
-              >
-                <Copy size={12} />
-                Copy
-              </button>
-            </div>
-
-            <div
-              data-selectable="true"
-              className="space-y-1.5 text-base md:text-lg font-medium text-zinc-200/90 leading-relaxed"
-            >
-              {displayedLines.map((line, i) => (
-                <p key={i}>{line}</p>
-              ))}
-            </div>
-
-            {lines.length > MAX_LINES && (
-              <button
-                type="button"
-                onClick={() => setShowMoreLyrics((s) => !s)}
-                className="mt-4 text-xs font-bold text-[#b3b3b3] hover:text-white transition cursor-pointer"
-              >
-                {showMoreLyrics ? "Show less" : `Show more (${lines.length} lines)`}
-              </button>
-            )}
-          </section>
-        )}
+        <SyncedLyrics
+          songId={track.id}
+          lyricsData={lyricsQuery.data}
+          isLoading={lyricsQuery.isLoading}
+        />
 
         {/* Artist Credits Row */}
         {artists.length > 0 && (

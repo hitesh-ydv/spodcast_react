@@ -138,7 +138,8 @@ export class SongController implements Routes {
         path: '/songs/{id}/lyrics',
         tags: ['Songs'],
         summary: 'Retrieve lyrics for a song',
-        description: 'Retrieve lyrics for a song by its ID.',
+        description:
+          'Retrieve time-synced LRC lyrics (via LRCLIB with strict duration matching) and plain lyrics fallback from JioSaavn.',
         operationId: 'getSongLyrics',
         request: {
           params: z.object({
@@ -147,6 +148,27 @@ export class SongController implements Routes {
               description: 'ID of the song to retrieve lyrics for',
               type: 'string',
               example: 'aRZbUYD7'
+            })
+          }),
+          query: z.object({
+            title: z.string().optional().openapi({
+              description: 'Optional song title to speed up LRCLIB synced lyrics matching',
+              type: 'string',
+              example: 'Tum Hi Ho'
+            }),
+            artist: z.string().optional().openapi({
+              description: 'Optional primary artist name for LRCLIB synced lyrics matching',
+              type: 'string',
+              example: 'Arijit Singh'
+            }),
+            album: z.string().optional().openapi({
+              description: 'Optional album name',
+              type: 'string'
+            }),
+            duration: z.string().pipe(z.coerce.number()).optional().openapi({
+              description: 'Optional track duration in seconds for strict sync matching (±3s)',
+              type: 'number',
+              example: '262'
             })
           })
         },
@@ -173,8 +195,15 @@ export class SongController implements Routes {
       }),
       async (ctx) => {
         const songId = ctx.req.param('id')
+        const { title, artist, album, duration } = ctx.req.valid('query')
 
-        const lyrics = await this.songService.getSongLyrics(songId)
+        const lyrics = await this.songService.getSongLyrics({
+          songId,
+          title,
+          artist,
+          album,
+          duration
+        })
 
         return ctx.json({ success: true, data: lyrics })
       }

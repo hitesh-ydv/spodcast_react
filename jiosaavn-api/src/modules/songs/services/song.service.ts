@@ -5,6 +5,7 @@ import {
   GetSongLyricsUseCase,
   GetSongSuggestionsUseCase,
   type GetSongByIdArgs,
+  type GetSongLyricsArgs,
   type GetSongSuggestionsArgs
 } from '#modules/songs/use-cases'
 
@@ -31,8 +32,8 @@ export class SongService {
     return this.getSongByLinkUseCase.execute(token)
   }
 
-  getSongLyrics = (songId: string) => {
-    return this.getSongLyricsUseCase.execute(songId)
+  getSongLyrics = (args: GetSongLyricsArgs) => {
+    return this.getSongLyricsUseCase.execute(args)
   }
 
   createSongStation = (songIds: string) => {

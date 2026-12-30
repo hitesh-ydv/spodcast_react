@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import axios from "axios";
 import api from "../api/api";
+import { fetchSongLyrics } from "../utils/lyrics";
 
 const API_URL2 = import.meta.env.VITE_API_URL2;
 
@@ -131,14 +132,14 @@ export const useSong = (id) => {
     staleTime: 1000 * 60 * 10,
   });
 
+  const song = songQuery.data?.[0];
+
   const lyricsQuery = useQuery({
     queryKey: ["lyrics", id],
-    queryFn: async ({ signal }) => {
-      const { data } = await api.get(`/api/songs/${id}/lyrics`, { signal });
-      return data.data?.lyrics || "";
-    },
-    enabled: !!id,
+    queryFn: ({ signal }) => fetchSongLyrics(id, song, signal),
+    enabled: Boolean(id && !songQuery.isLoading),
     staleTime: Infinity,
+    retry: 0,
   });
 
   const recommendationsQuery = useQuery({

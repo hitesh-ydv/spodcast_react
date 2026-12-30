@@ -20,8 +20,9 @@ import {
   FolderPlus,
 } from "lucide-react";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
-import api from "@/api/api";
 import { useAudio } from "@/context/AudioContext";
+import { useLyricsSync } from "@/hooks/useLyricsSync";
+import { fetchSongLyrics, parseLrc, splitPlainLyrics } from "@/utils/lyrics";
 import { useLibrary } from "@/context/LibraryContext";
 import { useQuickPicks } from "@/context/QuickPicksContext";
 import { useSettings } from "@/context/SettingsContext";
@@ -99,24 +100,42 @@ export default function RightSidebar({ isDrawer = false, onClose } = {}) {
   // Share the exact React Query cache key ["lyrics", id] with Song.jsx (zero duplicate API calls)
   const lyricsQuery = useQuery({
     queryKey: ["lyrics", songId],
-    queryFn: async ({ signal }) => {
-      const { data } = await api.get(`/api/songs/${songId}/lyrics`, { signal });
-      return data?.data?.lyrics || "";
-    },
+    queryFn: ({ signal }) => fetchSongLyrics(songId, currentSong, signal),
     enabled: Boolean(songId && rightPanelTab === "now-playing"),
     staleTime: 1000 * 60 * 30,
     retry: 0,
   });
 
-  const previewLines = useMemo(() => {
-    const raw = lyricsQuery.data || "";
-    if (!raw) return [];
-    return raw
-      .split(/<br\s*\/?>|\n/i)
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .slice(0, 3);
-  }, [lyricsQuery.data]);
+  const syncedLines = useMemo(
+    () => parseLrc(lyricsQuery.data?.syncedLyrics),
+    [lyricsQuery.data?.syncedLyrics]
+  );
+
+  const { activeIndex, hasSynced } = useLyricsSync({
+    songId,
+    syncedLines,
+  });
+
+  const previewItems = useMemo(() => {
+    if (hasSynced) {
+      const start = Math.max(0, Math.min(activeIndex, syncedLines.length - 3));
+      const slice = syncedLines.slice(start, start + 3);
+      return slice.map((line, idx) => ({
+        key: `${line.time}-${start + idx}`,
+        text: line.text,
+        isActive: start + idx === activeIndex,
+        isPast: activeIndex >= 0 && start + idx < activeIndex,
+      }));
+    }
+
+    const plain = splitPlainLyrics(lyricsQuery.data?.lyrics).slice(0, 3);
+    return plain.map((text, idx) => ({
+      key: `plain-${idx}`,
+      text,
+      isActive: idx === 0,
+      isPast: false,
+    }));
+  }, [hasSynced, activeIndex, syncedLines, lyricsQuery.data?.lyrics]);
 
   const lyricsCardBg = useMemo(
     () => getLyricsCardColor(dominantRgb),
@@ -267,7 +286,7 @@ export default function RightSidebar({ isDrawer = false, onClose } = {}) {
   );
 
   const renderLyricsPreviewCard = () => {
-    if (previewLines.length === 0) return null;
+    if (previewItems.length === 0) return null;
     return (
       <div
         role="button"
@@ -286,21 +305,32 @@ export default function RightSidebar({ isDrawer = false, onClose } = {}) {
           <span className="text-[15px] font-bold text-white tracking-tight">
             Lyrics preview
           </span>
+          {hasSynced && (
+            <span className="px-2 py-0.5 rounded-full bg-black/25 text-[10px] font-semibold text-white/90 uppercase tracking-wider">
+              Synced
+            </span>
+          )}
         </div>
 
         <div className="space-y-1.5">
-          {previewLines.map((line, i) => (
+          {previewItems.map((item, i) => (
             <p
-              key={i}
-              className={`text-[19px] font-extrabold leading-[1.28] tracking-tight line-clamp-2 ${
-                i === 0
+              key={item.key}
+              className={`text-[19px] font-extrabold leading-[1.28] tracking-tight line-clamp-2 transition-colors duration-200 ${
+                hasSynced
+                  ? item.isActive
+                    ? "text-white"
+                    : item.isPast
+                    ? "text-white/50"
+                    : "text-white/70"
+                  : i === 0
                   ? "text-white"
                   : i === 1
                   ? "text-white/95"
                   : "text-white/45"
               }`}
             >
-              {line}
+              {item.text}
             </p>
           ))}
         </div>
