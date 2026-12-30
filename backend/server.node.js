@@ -19,6 +19,7 @@ import quickPicksRoutes from "./src/routes/quickPicks.routes.js";
 import recommendationRoutes from "./src/routes/recommendation.routes.js";
 import userDataRoutes from "./src/routes/userData.routes.js";
 import userPlaylistsRoutes from "./src/routes/userPlaylists.routes.js";
+import blendRoutes from "./src/routes/blend.routes.js";
 import chatRoutes from "./src/routes/chat.routes.js";
 import { allowedOrigins as baseAllowedOrigins } from "./src/config/cors.js";
 import { isValidRoomCode } from "./src/utils/response.js";
@@ -106,6 +107,7 @@ if (wantD1) {
     "recommendations.sql",
     "user_data.sql",
     "user_playlists.sql",
+    "blends.sql",
   ];
 
   for (const file of schemaFiles) {
@@ -782,6 +784,7 @@ app.route("/api/quick-picks", quickPicksRoutes);
 app.route("/api/recommendations", recommendationRoutes);
 app.route("/api/user-data", userDataRoutes);
 app.route("/api/user-playlists", userPlaylistsRoutes);
+app.route("/api/blend", blendRoutes);
 app.route("/api/chat", chatRoutes);
 
 app.get("/health", async (c) => {
